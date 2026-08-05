@@ -37,6 +37,7 @@ import CurrentStockRegister from "./pages/CurrentStockRegister"
 import PurchaseReturn from "./pages/PurchaseReturn"
 import DischargeSummary from "./pages/DischargeSummary";
 import HRModule from "./pages/HRModule";
+import PharmacyDashboard from "./pages/PharmacyDashboard";
 
 // ============================================
 // COMPONENTS 
@@ -61,6 +62,7 @@ export default function App() {
 
         <Route element={<MainLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/pharmacy-dashboard" element={<PharmacyDashboard />} />
 
           <Route path="/doctors" element={<Doctors />} />
 

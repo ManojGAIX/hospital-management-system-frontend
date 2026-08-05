@@ -545,8 +545,8 @@ export default function PatientProfile() {
             index + 1,
             item.medicineName,
             item.quantity,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(item.price || 0).toFixed(2)}`,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(item.total || 0).toFixed(2)}`,
+            `${Number(item.price || 0).toFixed(2)}`,
+            `${Number(item.total || 0).toFixed(2)}`,
           ]),
           theme: "grid",
           headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: "bold" },
@@ -555,13 +555,13 @@ export default function PatientProfile() {
 
         let finalY = doc.lastAutoTable.finalY + 10;
         doc.setFont(undefined, "bold");
-        doc.text(`Subtotal: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(billData.subtotal || 0).toFixed(2)}`, 140, finalY);
-        doc.text(`GST: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(billData.gstAmount || 0).toFixed(2)}`, 140, finalY + 6);
-        doc.text(`Discount: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(billData.discount || 0).toFixed(2)}`, 140, finalY + 12);
+        doc.text(`Subtotal: ${Number(billData.subtotal || 0).toFixed(2)}`, 140, finalY);
+        doc.text(`GST: ${Number(billData.gstAmount || 0).toFixed(2)}`, 140, finalY + 6);
+        doc.text(`Discount: ${Number(billData.discount || 0).toFixed(2)}`, 140, finalY + 12);
         
         doc.setFontSize(11);
         doc.setTextColor(30, 58, 138);
-        doc.text(`Grand Total: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(billData.finalAmount || 0).toFixed(2)}`, 140, finalY + 20);
+        doc.text(`Grand Total: ${Number(billData.finalAmount || 0).toFixed(2)}`, 140, finalY + 20);
 
         doc.save(`${billData.invoiceNumber || "PharmacyBill"}.pdf`);
       };
@@ -636,8 +636,8 @@ export default function PatientProfile() {
             index + 1,
             item.chargeName,
             item.quantity,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(item.rate || 0).toFixed(2)}`,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(item.amount || 0).toFixed(2)}`,
+            `${Number(item.rate || 0).toFixed(2)}`,
+            `${Number(item.amount || 0).toFixed(2)}`,
           ]),
           theme: "grid",
           headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: "bold" },
@@ -646,13 +646,13 @@ export default function PatientProfile() {
 
         let finalY = doc.lastAutoTable.finalY + 10;
         doc.setFont(undefined, "bold");
-        doc.text(`Subtotal: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(inv.subtotal || 0).toFixed(2)}`, 140, finalY);
-        doc.text(`Discount: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(inv.discount || 0).toFixed(2)}`, 140, finalY + 6);
-        doc.text(`Tax: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(inv.taxAmount || 0).toFixed(2)}`, 140, finalY + 12);
+        doc.text(`Subtotal: ${Number(inv.subtotal || 0).toFixed(2)}`, 140, finalY);
+        doc.text(`Discount: ${Number(inv.discount || 0).toFixed(2)}`, 140, finalY + 6);
+        doc.text(`Tax: ${Number(inv.taxAmount || 0).toFixed(2)}`, 140, finalY + 12);
         
         doc.setFontSize(11);
         doc.setTextColor(30, 58, 138);
-        doc.text(`Grand Total: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(inv.totalAmount || 0).toFixed(2)}`, 140, finalY + 20);
+        doc.text(`Grand Total: ${Number(inv.totalAmount || 0).toFixed(2)}`, 140, finalY + 20);
 
         doc.save(`${inv.invoiceNumber || "MainInvoice"}.pdf`);
       };
@@ -881,10 +881,10 @@ export default function PatientProfile() {
           return [
             s.saleDate ? s.saleDate.split("T")[0] : "-",
             s.invoiceNumber || "-",
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(s.subtotal || 0).toFixed(2)}`,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(s.gstAmount || 0).toFixed(2)}`,
+            `${Number(s.subtotal || 0).toFixed(2)}`,
+            `${Number(s.gstAmount || 0).toFixed(2)}`,
             s.paymentMode || "CASH",
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(s.finalAmount || 0).toFixed(2)}`
+            `${Number(s.finalAmount || 0).toFixed(2)}`
           ];
         }),
         theme: "striped",
@@ -896,7 +896,7 @@ export default function PatientProfile() {
       doc.setFont(undefined, "bold");
       doc.setFontSize(11);
       doc.text(`Total Purchases Count: ${filteredSales.length}`, 15, finalY);
-      doc.text(`Grand Total Spent: ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${grandTotal.toFixed(2)}`, 125, finalY);
+      doc.text(`Grand Total Spent: ${grandTotal.toFixed(2)}`, 125, finalY);
 
       doc.save(`Pharmacy_Statement_${patient?.name?.replace(/\s+/g, "_")}_${startDate}_to_${endDate}.pdf`);
     };
@@ -981,10 +981,10 @@ export default function PatientProfile() {
             i.invoiceDate ? i.invoiceDate.split("T")[0] : "-",
             i.invoiceNumber || "-",
             i.visitNumber || "-",
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(i.subtotal || 0).toFixed(2)}`,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(i.discount || 0).toFixed(2)}`,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(i.taxAmount || 0).toFixed(2)}`,
-            `ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${Number(i.totalAmount || 0).toFixed(2)}`
+            `${Number(i.subtotal || 0).toFixed(2)}`,
+            `${Number(i.discount || 0).toFixed(2)}`,
+            `${Number(i.taxAmount || 0).toFixed(2)}`,
+            `${Number(i.totalAmount || 0).toFixed(2)}`
           ];
         }),
         theme: "striped",
@@ -998,12 +998,12 @@ export default function PatientProfile() {
 
       doc.setFont(undefined, "bold");
       doc.setFontSize(9);
-      doc.text(`Total Subtotal:  ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${subtotalSum.toFixed(2)}`, 120, finalY + 6);
-      doc.text(`Total Discount: -ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${discountSum.toFixed(2)}`, 120, finalY + 12);
-      doc.text(`Total Tax/GST:   ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${taxSum.toFixed(2)}`, 120, finalY + 18);
+      doc.text(`Total Subtotal:  ${subtotalSum.toFixed(2)}`, 120, finalY + 6);
+      doc.text(`Total Discount: -${discountSum.toFixed(2)}`, 120, finalY + 12);
+      doc.text(`Total Tax/GST:   ${taxSum.toFixed(2)}`, 120, finalY + 18);
       doc.setFontSize(10);
       doc.setTextColor(30, 58, 138);
-      doc.text(`Grand Total:     ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹${totalSum.toFixed(2)}`, 120, finalY + 26);
+      doc.text(`Grand Total:     ${totalSum.toFixed(2)}`, 120, finalY + 26);
 
       doc.save(`Main_Billing_Statement_${patient?.name?.replace(/\s+/g, "_")}_${startDate}_to_${endDate}.pdf`);
     };
@@ -1598,9 +1598,9 @@ export default function PatientProfile() {
                             <TableRow key={p.id}>
                               <TableCell fontWeight={600}>{p.invoiceNumber}</TableCell>
                               <TableCell>{p.saleDate?.split("T")[0]}</TableCell>
-                              <TableCell>ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹{p.subtotal}</TableCell>
-                              <TableCell>ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹{p.gstAmount}</TableCell>
-                              <TableCell fontWeight={600} color="#1E40AF">ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹{p.finalAmount}</TableCell>
+                              <TableCell>{p.subtotal}</TableCell>
+                              <TableCell>{p.gstAmount}</TableCell>
+                              <TableCell fontWeight={600} color="#1E40AF">{p.finalAmount}</TableCell>
                               <TableCell align="center">
                                 <IconButton
                                   color="error"
@@ -1652,8 +1652,8 @@ export default function PatientProfile() {
                                     <TableRow key={idx}>
                                       <TableCell>{item.procedureName}</TableCell>
                                       <TableCell align="center">{item.quantity || 1}</TableCell>
-                                      <TableCell align="right">ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹{Number(item.unitPrice || item.amount || 0).toFixed(2)}</TableCell>
-                                      <TableCell align="right">ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹{Number(item.amount || 0).toFixed(2)}</TableCell>
+                                      <TableCell align="right">{Number(item.unitPrice || item.amount || 0).toFixed(2)}</TableCell>
+                                      <TableCell align="right">{Number(item.amount || 0).toFixed(2)}</TableCell>
                                     </TableRow>
                                   ))}
                                 </TableBody>
@@ -1663,7 +1663,7 @@ export default function PatientProfile() {
                               <Box sx={{ p: 1.5, bgcolor: "#F8FAFC", borderRadius: 2, minWidth: 200, textAlign: "right", border: "1px solid #E2E8F0" }}>
                                 <Typography variant="caption" color="text.secondary">TOTAL BILL AMOUNT</Typography>
                                 <Typography variant="h6" fontWeight={700} color="#1E40AF">
-                                  ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹{Number(bill.finalAmount || 0).toFixed(2)}
+                                  {Number(bill.finalAmount || 0).toFixed(2)}
                                 </Typography>
                               </Box>
                             </Stack>
@@ -1700,7 +1700,7 @@ export default function PatientProfile() {
                               <TableCell fontWeight={600}>{i.invoiceNumber}</TableCell>
                               <TableCell>{i.visitNumber}</TableCell>
                               <TableCell>{i.invoiceDate?.split("T")[0]}</TableCell>
-                              <TableCell fontWeight={600} color="#1E40AF">ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹{i.totalAmount}</TableCell>
+                              <TableCell fontWeight={600} color="#1E40AF">{i.totalAmount}</TableCell>
                               <TableCell align="center">
                                 <IconButton
                                   color="error"

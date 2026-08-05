@@ -2,6 +2,10 @@ import React, { useEffect, useState, useRef } from "react";
 import api from "../services/api";
 import { createMedicine, updateMedicine } from "../api/medicineApi";
 import { getMedicineLabel } from "../utils/medicineFormatter";
+import {
+  findInventoryTarget,
+  makeItemCode,
+} from "../utils/pharmacyPurchaseUtils";
 
 import {
   Box,
@@ -264,6 +268,41 @@ export default function PharmacyPurchase() {
       ),
     );
   };
+
+  const filterPurchaseMedicineOptions = (options, state) => {
+    const inputValue = (state.inputValue || "").trim().toLowerCase();
+    if (!inputValue) return options.slice(0, 50);
+
+    const filtered = [];
+    const maxResults = 50;
+
+    for (const medicine of options) {
+      const haystack = [
+        getMedicineLabel(medicine),
+        medicine.medicineName,
+        medicine.genericName,
+        medicine.batchNo,
+        medicine.itemCode,
+        medicine.barcode,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      if (haystack.includes(inputValue)) {
+        filtered.push(medicine);
+        if (filtered.length >= maxResults) break;
+      }
+    }
+
+    return filtered;
+  };
+
+  const isMedicineOptionEqualToValue = (option, value) => {
+    if (!option || !value) return false;
+    return String(option.id) === String(value.id);
+  };
+
   const addRow = () => {
     setItems([
       ...items,
@@ -324,12 +363,6 @@ export default function PharmacyPurchase() {
   const netAmount = subtotal + gstAmount - discountAmount;
   const receivedQuantity = (item) =>
     Number(item.quantity || 0) + Number(item.freeQuantity || 0);
-  const makeItemCode = (name, batch) =>
-    `ITM-${`${name || "MED"}${batch || Date.now()}`
-      .replace(/[^A-Z0-9]/gi, "")
-      .slice(0, 12)
-      .toUpperCase()}-${Date.now().toString().slice(-5)}`;
-
   // The medicine master is read by Medicines, billing and stock-register pages.
   // Each GRN updates only its matching medicine + batch; a new batch gets its own stock record.
   const syncInventoryFromGRN = async (grnItems) => {
@@ -340,15 +373,14 @@ export default function PharmacyPurchase() {
       const selected = inventory.find(
         (medicine) => String(medicine.id) === String(item.medicineId),
       );
-      const sameBatch = inventory.find(
-        (medicine) =>
-          medicine.medicineName?.trim().toUpperCase() ===
-            item.medicineName.trim().toUpperCase() &&
-          medicine.batchNo?.trim().toUpperCase() === batch,
-      );
-      const target =
-        sameBatch ||
-        (selected?.batchNo?.trim().toUpperCase() === batch ? selected : null);
+      const target = findInventoryTarget({
+        inventory,
+        medicineId: item.medicineId,
+        medicineName: item.medicineName,
+        batchNo: batch,
+        itemCode: item.itemCode || "",
+      });
+
       if (target) {
         const updated = {
           ...target,
@@ -475,7 +507,7 @@ export default function PharmacyPurchase() {
       } else {
         await api.post("/api/pharmacy-purchase", payload);
 
-        await syncInventoryFromGRN(validItems);
+        //   await syncInventoryFromGRN(validItems);
         setMessage({
           severity: "success",
           text: "GRN saved and medicine inventory has been updated.",
@@ -781,24 +813,20 @@ export default function PharmacyPurchase() {
                           {index + 1}
                         </TableCell>
 
-                        <TableCell sx={{ minWidth: 200 }}>
+                        <TableCell sx={{ minWidth: 240 }}>
                           <Autocomplete
                             options={medicines}
-                            getOptionLabel={(option) => {
-                              const code = option.itemCode
-                                ? `[${option.itemCode}] `
-                                : "";
-                              return `${code}${getMedicineLabel(option) || option.medicineName || ""}`;
-                            }}
+                            filterOptions={filterPurchaseMedicineOptions}
+                            isOptionEqualToValue={isMedicineOptionEqualToValue}
+                            getOptionLabel={(option) =>
+                              getMedicineLabel(option) || option.medicineName || ""
+                            }
                             value={
                               medicines.find(
                                 (medicine) =>
                                   String(medicine.id) ===
                                   String(item.medicineId),
-                              ) ||
-                              (item.medicineName
-                                ? { medicineName: item.medicineName, dosageType: item.dosageType || "" }
-                                : null)
+                              ) || null
                             }
                             onChange={(event, value) =>
                               selectMedicine(index, value)

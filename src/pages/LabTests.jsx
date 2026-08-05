@@ -44,6 +44,8 @@ import { formatDateTime } from "../utils/dateFormatter";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
+import Permission from "../components/Permission";
+
 export default function LabTests() {
   const [patients, setPatients] = useState([]);
   const [tests, setTests] = useState([]);
@@ -1263,6 +1265,7 @@ export default function LabTests() {
                     >
                       <PrintIcon fontSize="small" />
                     </IconButton>
+                    <Permission permission="LABTEST_DELETE">
                     <IconButton
                       color="error"
                       size="small"
@@ -1270,6 +1273,7 @@ export default function LabTests() {
                     >
                       <DeleteIcon fontSize="small" />
                     </IconButton>
+                    </Permission>
                   </TableCell>
                 </TableRow>
               ))}

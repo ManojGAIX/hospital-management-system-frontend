@@ -252,17 +252,56 @@ export default function PatientBilling() {
   // SEARCH PATIENT
   // ======================================================
 
-  const handlePatientSearch = async () => {
-    if (!search) return;
+  const getPatientLabel = (patient) => {
+    if (!patient) return "";
+    const idLabel = patient.patientCode
+      ? patient.patientCode
+      : `PRN${String(patient.id || "").padStart(4, "0")}`;
+    const phone = patient.phone || patient.mobile || "";
+    return [idLabel, patient.name, phone].filter(Boolean).join(" | ");
+  };
 
-    const cleanValue = search.replace(/\D/g, "");
+  const filterPatientOptions = (options, state) => {
+    const inputValue = (state.inputValue || "").toLowerCase();
+    if (!inputValue) return options;
+    return options.filter((patient) => {
+      const haystack = [
+        patient.patientCode,
+        patient.name,
+        patient.phone,
+        patient.mobile,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(inputValue);
+    });
+  };
 
-    const patient = patients.find(
-      (p) =>
-        String(p.id) === cleanValue ||
-        p.mobile?.includes(search) ||
-        p.name?.toLowerCase().includes(search.toLowerCase()),
-    );
+  const handlePatientSearch = async (patientOrSearch = null) => {
+    const query =
+      typeof patientOrSearch === "object" && patientOrSearch
+        ? patientOrSearch
+        : patientOrSearch || search;
+
+    if (!query) return;
+
+    let patient = null;
+
+    if (typeof query === "object") {
+      patient = query;
+    } else {
+      const cleanValue = String(query).replace(/\D/g, "");
+
+      patient = patients.find(
+        (p) =>
+          String(p.id) === cleanValue ||
+          p.patientCode?.toLowerCase() === String(query).toLowerCase() ||
+          p.mobile?.includes(query) ||
+          p.phone?.includes(query) ||
+          p.name?.toLowerCase().includes(String(query).toLowerCase()),
+      );
+    }
 
     if (!patient) {
       alert("Patient not found");
@@ -270,6 +309,7 @@ export default function PatientBilling() {
     }
 
     setSelectedPatient(patient);
+    setSearch(getPatientLabel(patient));
 
     try {
       const res = await api.get(`/api/visits/active/${patient.id}`);
@@ -906,38 +946,52 @@ export default function PatientBilling() {
         >
           {/* SEARCH */}
 
-          <TextField
-            size="small"
-            placeholder="Search PRN / Name ..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handlePatientSearch()}
+          <Autocomplete
+            freeSolo
+            options={patients}
+            inputValue={search}
+            onInputChange={(_, newInput) => setSearch(newInput)}
+            onChange={async (_, value) => {
+              if (!value) {
+                setSelectedPatient(null);
+                setVisits([]);
+                setSelectedVisitId("");
+                return;
+              }
+              await handlePatientSearch(value);
+            }}
+            filterOptions={filterPatientOptions}
+            getOptionLabel={(option) =>
+              typeof option === "string" ? option : getPatientLabel(option)
+            }
+            noOptionsText="No matching patient"
             sx={{
-              width: 280,
-
+              width: 320,
               "& .MuiOutlinedInput-root": {
                 height: 44,
                 borderRadius: "14px",
                 backgroundColor: "#fff",
               },
-
-              "& input": {
+              "& .MuiAutocomplete-inputRoot": {
                 fontWeight: 600,
               },
             }}
-            slotProps={{
-              input: {
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon
-                      sx={{
-                        color: "#64748b",
-                      }}
-                    />
-                  </InputAdornment>
-                ),
-              },
-            }}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                size="small"
+                placeholder="Search PRN / Name ..."
+                onKeyDown={(e) => e.key === "Enter" && handlePatientSearch()}
+                InputProps={{
+                  ...params.InputProps,
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon sx={{ color: "#64748b" }} />
+                    </InputAdornment>
+                  ),
+                }}
+              />
+            )}
           />
 
           {/* VISIT */}

@@ -38,6 +38,11 @@ export default function Login() {
         username,
         password,
       });
+
+      console.log("Login Response:", res.data);
+      console.log("Permissions:", res.data.permissions);
+      console.log("Page Links:", res.data.pageLinks);
+
       // Store Auth Data
       localStorage.setItem("token", res.data.token);
       localStorage.setItem("auth", JSON.stringify(res.data));
@@ -47,7 +52,25 @@ export default function Login() {
       );
       localStorage.setItem("role", res.data.role);
       localStorage.setItem("username", res.data.username);
-      localStorage.setItem("permissions", JSON.stringify(res.data.privileges));
+      localStorage.setItem(
+        "permissions",
+        JSON.stringify(res.data.permissions || []),
+      );
+
+      localStorage.setItem(
+        "pageLinks",
+        JSON.stringify(res.data.pageLinks || []),
+      );
+
+      console.log(
+        "Stored Permissions:",
+        JSON.parse(localStorage.getItem("permissions")),
+      );
+
+      console.log(
+        "Stored PageLinks:",
+        JSON.parse(localStorage.getItem("pageLinks")),
+      );
 
       navigate("/dashboard");
     } catch (err) {
@@ -172,13 +195,14 @@ export default function Login() {
                 backgroundColor: "#fff",
               },
             }}
-            slotProps={{ input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <AccountCircle sx={{ color: "#64748B" }} />
-                </InputAdornment>
-              ),
-            },
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <AccountCircle sx={{ color: "#64748B" }} />
+                  </InputAdornment>
+                ),
+              },
             }}
           />
 
@@ -211,20 +235,21 @@ export default function Login() {
                 backgroundColor: "#fff",
               },
             }}
-            slotProps={{ input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <LockIcon sx={{ color: "#64748B" }} />
-                </InputAdornment>
-              ),
-              endAdornment: (
-                <InputAdornment position="end">
-                  <IconButton onClick={() => setShowPassword(!showPassword)}>
-                    {showPassword ? <VisibilityOff /> : <Visibility />}
-                  </IconButton>
-                </InputAdornment>
-              ),
-            },
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <LockIcon sx={{ color: "#64748B" }} />
+                  </InputAdornment>
+                ),
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton onClick={() => setShowPassword(!showPassword)}>
+                      {showPassword ? <VisibilityOff /> : <Visibility />}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              },
             }}
           />
 

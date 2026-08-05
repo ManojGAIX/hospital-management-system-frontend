@@ -64,6 +64,8 @@ import Alert from "@mui/material/Alert";
 import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 import KeyboardArrowLeftIcon from "@mui/icons-material/KeyboardArrowLeft";
 
+import Permission from "../components/Permission";
+
 // Helper component for statistics tiles in Today's Pharmacy card
 const StatTile = ({ icon: Icon, label, value, color }) => (
   <Paper
@@ -297,27 +299,80 @@ export default function PharmacyBilling() {
   // SEARCH FILTER FOR MEDICINES
   // ============================================
 
+  const formatExpiryShort = (date) => {
+    if (!date) return "";
+    return new Date(date)
+      .toLocaleDateString("en-US", { month: "2-digit", year: "numeric" })
+      .toUpperCase();
+  };
+
+  const getMedicineOptionLabel = (medicine) => {
+    if (!medicine) return "";
+    const base = getMedicineLabel(medicine) || medicine.medicineName || "";
+    const extras = [];
+
+    if (medicine.batchNo) {
+      extras.push(`Batch: ${medicine.batchNo}`);
+    }
+    const expiry = formatExpiryShort(medicine.expiryDate);
+    if (expiry) {
+      extras.push(`Exp: ${expiry}`);
+    }
+
+    return [base, ...extras].filter(Boolean).join(" | ");
+  };
+
   const filterMedicineOptions = (options, state) => {
-    const inputValue = (state.inputValue || "").toLowerCase();
-    return options.filter((o) => {
-      if (!inputValue) return true;
+    const inputValue = (state.inputValue || "").trim().toLowerCase();
+    if (!inputValue) return [];
+
+    const filtered = [];
+    const maxResults = 50;
+
+    for (const o of options) {
+      let haystack = "";
       if (searchBy === "barcode") {
-        return (o.barcode || "").toLowerCase().includes(inputValue);
+        haystack = (o.barcode || "").toLowerCase();
       } else if (searchBy === "batch") {
-        return (o.batchNo || "").toLowerCase().includes(inputValue);
+        haystack = (o.batchNo || "").toLowerCase();
       } else if (searchBy === "genericName") {
-        return (o.genericName || "").toLowerCase().includes(inputValue);
+        haystack = (o.genericName || "").toLowerCase();
       } else {
-        return [
+        haystack = [
           getMedicineLabel(o) || "",
           o.dosageType || "",
           o.medicineName || "",
           o.genericName || "",
+          o.batchNo || "",
+          formatExpiryShort(o.expiryDate).toLowerCase(),
         ]
           .join(" ")
-          .toLowerCase()
-          .includes(inputValue);
+          .toLowerCase();
       }
+
+      if (haystack.includes(inputValue)) {
+        filtered.push(o);
+        if (filtered.length >= maxResults) break;
+      }
+    }
+
+    return filtered;
+  };
+
+  const getPatientLabel = (patient) => {
+    if (!patient) return "";
+    return `${patient.patientCode || ""} | ${patient.name || ""} | ${patient.phone || ""}`;
+  };
+
+  const filterPatientOptions = (options, state) => {
+    const inputValue = (state.inputValue || "").toLowerCase();
+    if (!inputValue) return options;
+    return options.filter((patient) => {
+      const searchText = [patient.patientCode, patient.name, patient.phone]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return searchText.includes(inputValue);
     });
   };
 
@@ -393,27 +448,39 @@ export default function PharmacyBilling() {
   // PRN / NAME / MOBILE
   // ============================================
 
-  const handleSearchPatient = async () => {
+  const handleSearchPatient = async (patientOrSearch = null) => {
     try {
-      const patient = patients.find(
-        (p) =>
-          p.name?.toLowerCase().includes(search.toLowerCase()) ||
-          p.phone?.includes(search) ||
-          p.patientCode?.toLowerCase().includes(search.toLowerCase()),
-      );
+      let selected = null;
 
-      if (!patient) {
+      if (patientOrSearch && typeof patientOrSearch === "object") {
+        selected = patientOrSearch;
+      } else {
+        const query =
+          typeof patientOrSearch === "string" && patientOrSearch.trim()
+            ? patientOrSearch.trim()
+            : search.trim();
+
+        selected = patients.find(
+          (p) =>
+            p.name?.toLowerCase().includes(query.toLowerCase()) ||
+            p.phone?.includes(query) ||
+            p.patientCode?.toLowerCase().includes(query.toLowerCase()),
+        );
+      }
+
+      if (!selected) {
         alert("Patient not found");
         return;
       }
 
-      setSelectedPatient(patient);
+      setSelectedPatient(selected);
+      setSearch(getPatientLabel(selected));
 
       // ==========================================
       // GET ACTIVE VISIT
       // ==========================================
 
-      const visitRes = await api.get(`/api/visits/active/${patient.id}`);
+      const visitRes = await api.get(`/api/visits/active/${selected.id}`);
 
       if (!visitRes.data || visitRes.data.length === 0) {
         alert("No active visit found");
@@ -1307,12 +1374,30 @@ export default function PharmacyBilling() {
                   flexWrap: "wrap",
                 }}
               >
-                <TextField
-                  size="small"
-                  placeholder="Search PRN / Name / Mobile"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleSearchPatient()}
+                <Autocomplete
+                  freeSolo
+                  options={patients}
+                  value={selectedPatient}
+                  inputValue={search}
+                  onInputChange={(_, newInput) => setSearch(newInput)}
+                  onChange={async (_, value) => {
+                    if (!value) {
+                      setSelectedPatient(null);
+                      setLatestVisit(null);
+                      setCart([]);
+                      return;
+                    }
+                    setSelectedPatient(value);
+                    setSearch(getPatientLabel(value));
+                    await handleSearchPatient(value);
+                  }}
+                  filterOptions={filterPatientOptions}
+                  getOptionLabel={(option) =>
+                    typeof option === "string"
+                      ? option
+                      : getPatientLabel(option)
+                  }
+                  noOptionsText="No matching patient"
                   sx={{
                     width: 320,
                     "& .MuiOutlinedInput-root": {
@@ -1320,19 +1405,30 @@ export default function PharmacyBilling() {
                       borderRadius: "12px",
                     },
                   }}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchIcon />
-                      </InputAdornment>
-                    ),
-                  }}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      size="small"
+                      placeholder="Search PRN / Name / Mobile"
+                      onKeyDown={(e) =>
+                        e.key === "Enter" && handleSearchPatient()
+                      }
+                      InputProps={{
+                        ...params.InputProps,
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchIcon />
+                          </InputAdornment>
+                        ),
+                      }}
+                    />
+                  )}
                 />
 
                 <Button
                   variant="contained"
                   startIcon={<SearchIcon />}
-                  onClick={handleSearchPatient}
+                  onClick={() => handleSearchPatient()}
                   sx={{
                     height: 48,
                     borderRadius: "12px",
@@ -1525,6 +1621,8 @@ export default function PharmacyBilling() {
                   </TextField>
 
                   <Autocomplete
+                    disableClearable
+                    filterSelectedOptions
                     options={medicines}
                     value={
                       medicines.find(
@@ -1535,11 +1633,17 @@ export default function PharmacyBilling() {
                       setSelectedMedicineId(value?.id || "")
                     }
                     filterOptions={filterMedicineOptions}
-                    getOptionLabel={(o) => getMedicineLabel(o) || ""}
+                    getOptionLabel={(o) => getMedicineOptionLabel(o) || ""}
+                    noOptionsText="Type to search medicine"
                     sx={{
                       minWidth: 300,
                       flexGrow: 1,
                       "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+                    }}
+                    ListboxProps={{
+                      sx: {
+                        maxHeight: 320,
+                      },
                     }}
                     renderOption={(props, option) => (
                       <Box
@@ -1599,29 +1703,39 @@ export default function PharmacyBilling() {
                             variant="outlined"
                             sx={{ fontWeight: 600, height: 20 }}
                           />
-                          <Chip
-                            size="small"
-                            label={`Batch: ${option.batchNo || "N/A"}`}
-                            sx={{
-                              bgcolor: "#F8FAFC",
-                              color: "#475569",
-                              height: 20,
-                            }}
-                          />
-                          <Chip
-                            size="small"
-                            label={`Expiry: ${option.expiryDate ? new Date(option.expiryDate).toLocaleDateString("en-US", { month: "2-digit", year: "numeric" }) : "N/A"}`}
-                            sx={{
-                              bgcolor: "#FEF2F2",
-                              color: "#B91C1C",
-                              height: 20,
-                            }}
-                          />
+                          {option.batchNo && (
+                            <Chip
+                              size="small"
+                              label={`Batch: ${option.batchNo}`}
+                              sx={{
+                                bgcolor: "#F8FAFC",
+                                color: "#475569",
+                                fontWeight: 600,
+                                height: 20,
+                              }}
+                            />
+                          )}
+                          {option.expiryDate && (
+                            <Chip
+                              size="small"
+                              label={`Exp: ${formatExpiryShort(option.expiryDate)}`}
+                              sx={{
+                                bgcolor: "#FEF2F2",
+                                color: "#B91C1C",
+                                fontWeight: 600,
+                                height: 20,
+                              }}
+                            />
+                          )}
                         </Box>
                       </Box>
                     )}
                     renderInput={(params) => (
-                      <TextField {...params} label="Search Medicine" />
+                      <TextField
+                        {...params}
+                        label="Search Medicine"
+                        placeholder="Type medicine name, batch, barcode or generic"
+                      />
                     )}
                   />
 
@@ -1991,296 +2105,269 @@ export default function PharmacyBilling() {
         </Box>
 
         {/* RIGHT COLUMN: Statistics Dashboard & Held Bills */}
-        <Box
-          sx={{
-            position: "relative",
-            width: showStats
-              ? { xs: "100%", md: 220, lg: 240 }
-              : { xs: 0, md: 0, lg: 0 },
-            transition: "width .35s ease",
-            overflow: "visible",
-            flexShrink: 0,
-          }}
-        >
-          {/* STATISTICS CARD */}
-          <Card
+        <Permission permission="PHARMACY_VIEW">
+          <Box
             sx={{
-              borderRadius: "16px",
-              background: "linear-gradient(135deg, #1E3A8A 0%, #3B82F6 100%)",
-              color: "#fff",
-              boxShadow: "0 10px 25px rgba(30, 58, 138, 0.15)",
-              mb: 3,
-
-              transform: showStats ? "translateX(0)" : "translateX(110%)",
-
-              transition: "transform .35s ease",
-
-              width: 240,
-
               position: "relative",
+              width: showStats
+                ? { xs: "100%", md: 220, lg: 240 }
+                : { xs: 0, md: 0, lg: 0 },
+              transition: "width .35s ease",
+              overflow: "visible",
+              flexShrink: 0,
             }}
           >
-            <CardContent sx={{ p: 2 }}>
-              <Typography
-                variant="subtitle1"
-                fontWeight={800}
-                sx={{ opacity: 0.9, mb: 2 }}
-              >
-                Today's Pharmacy
-              </Typography>
+            {/* STATISTICS CARD */}
+            <Card
+              sx={{
+                borderRadius: "16px",
+                background: "linear-gradient(135deg, #1E3A8A 0%, #3B82F6 100%)",
+                color: "#fff",
+                boxShadow: "0 10px 25px rgba(30, 58, 138, 0.15)",
+                mb: 3,
 
-              <Grid container spacing={1.2}>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={ReceiptIcon}
-                    label="Bills"
-                    value={stats.bills}
-                    color="#93C5FD"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={TrendingUpIcon}
-                    label="Total Sales"
-                    value={`₹${stats.sales.toLocaleString("en-IN")}`}
-                    color="#34D399"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={PaymentsIcon}
-                    label="Cash Sales"
-                    value={`₹${stats.cash.toLocaleString("en-IN")}`}
-                    color="#FBBF24"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={QrCodeIcon}
-                    label="UPI Sales"
-                    value={`₹${stats.upi.toLocaleString("en-IN")}`}
-                    color="#60A5FA"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={CreditCardIcon}
-                    label="Card Sales"
-                    value={`₹${stats.card.toLocaleString("en-IN")}`}
-                    color="#F472B6"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={SecurityIcon}
-                    label="Insurance"
-                    value={`₹${stats.insurance.toLocaleString("en-IN")}`}
-                    color="#A78BFA"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={ShoppingBagIcon}
-                    label="OTC Sales"
-                    value={`₹${stats.otc.toLocaleString("en-IN")}`}
-                    color="#38BDF8"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={AccountCircleIcon}
-                    label="Patient Sales"
-                    value={`₹${stats.patient.toLocaleString("en-IN")}`}
-                    color="#FB7185"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={HourglassEmptyIcon}
-                    label="Pending Presc."
-                    value={stats.pending}
-                    color="#FDE047"
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <StatTile
-                    icon={BarChartIcon}
-                    label="Avg Bill"
-                    value={`₹${averageOrderValue.toLocaleString("en-IN")}`}
-                    color="#2DD4BF"
-                  />
-                </Grid>
-              </Grid>
+                transform: showStats ? "translateX(0)" : "translateX(110%)",
 
-              {/* STOCK STATUS SUMMARY CARD */}
-              <Box
-                sx={{
-                  mt: 2,
-                  p: 1.5,
-                  background: "rgba(255,255,255,0.06)",
-                  borderRadius: "12px",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                }}
-              >
+                transition: "transform .35s ease",
+
+                width: 240,
+
+                position: "relative",
+              }}
+            >
+              <CardContent sx={{ p: 2 }}>
                 <Typography
-                  variant="caption"
+                  variant="subtitle1"
+                  fontWeight={800}
+                  sx={{ opacity: 0.9, mb: 2 }}
+                >
+                  Today's Pharmacy
+                </Typography>
+
+                <Grid container spacing={1.2}>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={ReceiptIcon}
+                      label="Bills"
+                      value={stats.bills}
+                      color="#93C5FD"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={TrendingUpIcon}
+                      label="Total Sales"
+                      value={`₹${stats.sales.toLocaleString("en-IN")}`}
+                      color="#34D399"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={PaymentsIcon}
+                      label="Cash Sales"
+                      value={`₹${stats.cash.toLocaleString("en-IN")}`}
+                      color="#FBBF24"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={QrCodeIcon}
+                      label="UPI Sales"
+                      value={`₹${stats.upi.toLocaleString("en-IN")}`}
+                      color="#60A5FA"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={CreditCardIcon}
+                      label="Card Sales"
+                      value={`₹${stats.card.toLocaleString("en-IN")}`}
+                      color="#F472B6"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={SecurityIcon}
+                      label="Insurance"
+                      value={`₹${stats.insurance.toLocaleString("en-IN")}`}
+                      color="#A78BFA"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={ShoppingBagIcon}
+                      label="OTC Sales"
+                      value={`₹${stats.otc.toLocaleString("en-IN")}`}
+                      color="#38BDF8"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={AccountCircleIcon}
+                      label="Patient Sales"
+                      value={`₹${stats.patient.toLocaleString("en-IN")}`}
+                      color="#FB7185"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={HourglassEmptyIcon}
+                      label="Pending Presc."
+                      value={stats.pending}
+                      color="#FDE047"
+                    />
+                  </Grid>
+                  <Grid item xs={6}>
+                    <StatTile
+                      icon={BarChartIcon}
+                      label="Avg Bill"
+                      value={`₹${averageOrderValue.toLocaleString("en-IN")}`}
+                      color="#2DD4BF"
+                    />
+                  </Grid>
+                </Grid>
+
+                {/* STOCK STATUS SUMMARY CARD */}
+                <Box
                   sx={{
-                    display: "block",
-                    fontWeight: 800,
-                    color: "rgba(255,255,255,0.85)",
-                    mb: 1,
-                    textTransform: "uppercase",
-                    fontSize: "0.7rem",
-                    letterSpacing: "0.5px",
+                    mt: 2,
+                    p: 1.5,
+                    background: "rgba(255,255,255,0.06)",
+                    borderRadius: "12px",
+                    border: "1px solid rgba(255,255,255,0.08)",
                   }}
                 >
-                  Live Stock Status
-                </Typography>
-                <Grid container spacing={1}>
-                  <Grid item xs={4} textAlign="center">
-                    <Typography
-                      sx={{
-                        color: "#F87171",
-                        fontWeight: 800,
-                        fontSize: "0.95rem",
-                      }}
-                    >
-                      {outOfStockCount}
-                    </Typography>
-                    <Typography
-                      sx={{
-                        color: "rgba(255,255,255,0.65)",
-                        fontSize: "0.62rem",
-                        fontWeight: 700,
-                      }}
-                    >
-                      Out of Stock
-                    </Typography>
-                  </Grid>
-                  <Grid
-                    item
-                    xs={4}
-                    textAlign="center"
+                  <Typography
+                    variant="caption"
                     sx={{
-                      borderLeft: "1px solid rgba(255,255,255,0.1)",
-                      borderRight: "1px solid rgba(255,255,255,0.1)",
+                      display: "block",
+                      fontWeight: 800,
+                      color: "rgba(255,255,255,0.85)",
+                      mb: 1,
+                      textTransform: "uppercase",
+                      fontSize: "0.7rem",
+                      letterSpacing: "0.5px",
                     }}
                   >
-                    <Typography
+                    Live Stock Status
+                  </Typography>
+                  <Grid container spacing={1}>
+                    <Grid item xs={4} textAlign="center">
+                      <Typography
+                        sx={{
+                          color: "#F87171",
+                          fontWeight: 800,
+                          fontSize: "0.95rem",
+                        }}
+                      >
+                        {outOfStockCount}
+                      </Typography>
+                      <Typography
+                        sx={{
+                          color: "rgba(255,255,255,0.65)",
+                          fontSize: "0.62rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        Out of Stock
+                      </Typography>
+                    </Grid>
+                    <Grid
+                      item
+                      xs={4}
+                      textAlign="center"
                       sx={{
-                        color: "#FBBF24",
-                        fontWeight: 800,
-                        fontSize: "0.95rem",
+                        borderLeft: "1px solid rgba(255,255,255,0.1)",
+                        borderRight: "1px solid rgba(255,255,255,0.1)",
                       }}
                     >
-                      {lowStockCount}
-                    </Typography>
-                    <Typography
-                      sx={{
-                        color: "rgba(255,255,255,0.65)",
-                        fontSize: "0.62rem",
-                        fontWeight: 700,
-                      }}
-                    >
-                      Low Stock
-                    </Typography>
+                      <Typography
+                        sx={{
+                          color: "#FBBF24",
+                          fontWeight: 800,
+                          fontSize: "0.95rem",
+                        }}
+                      >
+                        {lowStockCount}
+                      </Typography>
+                      <Typography
+                        sx={{
+                          color: "rgba(255,255,255,0.65)",
+                          fontSize: "0.62rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        Low Stock
+                      </Typography>
+                    </Grid>
+                    <Grid item xs={4} textAlign="center">
+                      <Typography
+                        sx={{
+                          color: "#FDE047",
+                          fontWeight: 800,
+                          fontSize: "0.95rem",
+                        }}
+                      >
+                        {nearExpiryCount}
+                      </Typography>
+                      <Typography
+                        sx={{
+                          color: "rgba(255,255,255,0.65)",
+                          fontSize: "0.62rem",
+                          fontWeight: 700,
+                        }}
+                      >
+                        Near Expiry
+                      </Typography>
+                    </Grid>
                   </Grid>
-                  <Grid item xs={4} textAlign="center">
-                    <Typography
-                      sx={{
-                        color: "#FDE047",
-                        fontWeight: 800,
-                        fontSize: "0.95rem",
-                      }}
-                    >
-                      {nearExpiryCount}
-                    </Typography>
-                    <Typography
-                      sx={{
-                        color: "rgba(255,255,255,0.65)",
-                        fontSize: "0.62rem",
-                        fontWeight: 700,
-                      }}
-                    >
-                      Near Expiry
-                    </Typography>
-                  </Grid>
-                </Grid>
-              </Box>
+                </Box>
 
-              {/* SECTION 2: INVENTORY ALERTS */}
-              {(() => {
-                const lowStockList = medicines
-                  .filter((m) => (m.stockQuantity || 0) <= 10)
-                  .slice(0, 3);
-                const today = new Date();
-                const ninetyDaysLater = new Date();
-                ninetyDaysLater.setDate(today.getDate() + 90);
+                {/* SECTION 2: INVENTORY ALERTS */}
+                {(() => {
+                  const lowStockList = medicines
+                    .filter((m) => (m.stockQuantity || 0) <= 10)
+                    .slice(0, 3);
+                  const today = new Date();
+                  const ninetyDaysLater = new Date();
+                  ninetyDaysLater.setDate(today.getDate() + 90);
 
-                const nearExpiryList = medicines
-                  .filter((m) => {
-                    if (!m.expiryDate) return false;
-                    const exp = new Date(m.expiryDate);
-                    return exp > today && exp <= ninetyDaysLater;
-                  })
-                  .slice(0, 2);
+                  const nearExpiryList = medicines
+                    .filter((m) => {
+                      if (!m.expiryDate) return false;
+                      const exp = new Date(m.expiryDate);
+                      return exp > today && exp <= ninetyDaysLater;
+                    })
+                    .slice(0, 2);
 
-                if (lowStockList.length === 0 && nearExpiryList.length === 0)
-                  return null;
+                  if (lowStockList.length === 0 && nearExpiryList.length === 0)
+                    return null;
 
-                return (
-                  <>
-                    <Divider
-                      sx={{ borderColor: "rgba(255, 255, 255, 0.15)", my: 2 }}
-                    />
-                    <Typography
-                      variant="subtitle2"
-                      fontWeight={800}
-                      sx={{
-                        mb: 1.5,
-                        opacity: 0.9,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 1,
-                      }}
-                    >
-                      <WarningIcon sx={{ color: "#FDE047" }} fontSize="small" />{" "}
-                      Inventory Alerts
-                    </Typography>
+                  return (
+                    <>
+                      <Divider
+                        sx={{ borderColor: "rgba(255, 255, 255, 0.15)", my: 2 }}
+                      />
+                      <Typography
+                        variant="subtitle2"
+                        fontWeight={800}
+                        sx={{
+                          mb: 1.5,
+                          opacity: 0.9,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1,
+                        }}
+                      >
+                        <WarningIcon
+                          sx={{ color: "#FDE047" }}
+                          fontSize="small"
+                        />{" "}
+                        Inventory Alerts
+                      </Typography>
 
-                    <Stack spacing={1.5}>
-                      {lowStockList.map((m) => (
-                        <Box
-                          key={m.id}
-                          display="flex"
-                          justifyContent="space-between"
-                          alignItems="center"
-                        >
-                          <Typography
-                            variant="body2"
-                            sx={{ opacity: 0.8 }}
-                            noWrap
-                            sx={{ maxWidth: "140px" }}
-                          >
-                            {getMedicineLabel(m) || m.medicineName}
-                          </Typography>
-                          <Chip
-                            label={`${m.stockQuantity || 0} left`}
-                            size="small"
-                            sx={{
-                              fontWeight: 700,
-                              height: 18,
-                              fontSize: "0.7rem",
-                              color: "#EF4444",
-                              bgcolor: "#FEF2F2",
-                              border: "none",
-                            }}
-                          />
-                        </Box>
-                      ))}
-                      {nearExpiryList.map((m) => {
-                        const expDate = new Date(m.expiryDate);
-                        return (
+                      <Stack spacing={1.5}>
+                        {lowStockList.map((m) => (
                           <Box
                             key={m.id}
                             display="flex"
@@ -2293,126 +2380,165 @@ export default function PharmacyBilling() {
                               noWrap
                               sx={{ maxWidth: "140px" }}
                             >
-                               {getMedicineLabel(m) || m.medicineName}
+                              {getMedicineLabel(m) || m.medicineName}
                             </Typography>
-                            <Typography
-                              variant="caption"
-                              fontWeight={700}
-                              sx={{ color: "#FDE047" }}
-                            >
-                              Exp:{" "}
-                              {expDate.toLocaleDateString("en-US", {
-                                month: "short",
-                                year: "2-digit",
-                              })}
-                            </Typography>
+                            <Chip
+                              label={`${m.stockQuantity || 0} left`}
+                              size="small"
+                              sx={{
+                                fontWeight: 700,
+                                height: 18,
+                                fontSize: "0.7rem",
+                                color: "#EF4444",
+                                bgcolor: "#FEF2F2",
+                                border: "none",
+                              }}
+                            />
                           </Box>
-                        );
-                      })}
+                        ))}
+                        {nearExpiryList.map((m) => {
+                          const expDate = new Date(m.expiryDate);
+                          return (
+                            <Box
+                              key={m.id}
+                              display="flex"
+                              justifyContent="space-between"
+                              alignItems="center"
+                            >
+                              <Typography
+                                variant="body2"
+                                sx={{ opacity: 0.8 }}
+                                noWrap
+                                sx={{ maxWidth: "140px" }}
+                              >
+                                {getMedicineLabel(m) || m.medicineName}
+                              </Typography>
+                              <Typography
+                                variant="caption"
+                                fontWeight={700}
+                                sx={{ color: "#FDE047" }}
+                              >
+                                Exp:{" "}
+                                {expDate.toLocaleDateString("en-US", {
+                                  month: "short",
+                                  year: "2-digit",
+                                })}
+                              </Typography>
+                            </Box>
+                          );
+                        })}
+                      </Stack>
+                    </>
+                  );
+                })()}
+
+                {/* SECTION 3: HELD BILLS */}
+                {heldBills.length > 0 && (
+                  <>
+                    <Divider
+                      sx={{ borderColor: "rgba(255, 255, 255, 0.15)", my: 2 }}
+                    />
+                    <Typography
+                      variant="subtitle2"
+                      fontWeight={800}
+                      sx={{ mb: 1.5, opacity: 0.9 }}
+                    >
+                      Held Bills ({heldBills.length})
+                    </Typography>
+                    <Stack spacing={1}>
+                      {heldBills.map((b) => (
+                        <Paper
+                          key={b.id}
+                          sx={{
+                            p: 1.5,
+                            borderRadius: "10px",
+                            cursor: "pointer",
+                            background: "rgba(255, 255, 255, 0.1)",
+                            color: "#fff",
+                            border: "1px solid rgba(255, 255, 255, 0.15)",
+                            transition: "all 0.2s ease",
+                            "&:hover": {
+                              background: "rgba(255, 255, 255, 0.2)",
+                              borderColor: "rgba(255, 255, 255, 0.3)",
+                            },
+                          }}
+                          onClick={() => handleRestoreHeldBill(b)}
+                        >
+                          <Box
+                            display="flex"
+                            justifyContent="space-between"
+                            alignItems="flex-start"
+                          >
+                            <Box>
+                              <Typography variant="body2" fontWeight={700}>
+                                {b.tabIndex === 0
+                                  ? b.selectedPatient?.name
+                                  : b.customerName || "Walk-in"}
+                              </Typography>
+                              <Typography
+                                variant="caption"
+                                sx={{ opacity: 0.7 }}
+                              >
+                                {b.cart.length} item(s) • ₹
+                                {b.finalAmount.toFixed(0)}
+                              </Typography>
+                            </Box>
+                            <IconButton
+                              size="small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteHeldBill(b.id);
+                              }}
+                              sx={{
+                                p: 0.2,
+                                color: "rgba(255,255,255,0.7)",
+                                "&:hover": { color: "#EF4444" },
+                              }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Box>
+                        </Paper>
+                      ))}
                     </Stack>
                   </>
-                );
-              })()}
+                )}
+              </CardContent>
+            </Card>
 
-              {/* SECTION 3: HELD BILLS */}
-              {heldBills.length > 0 && (
-                <>
-                  <Divider
-                    sx={{ borderColor: "rgba(255, 255, 255, 0.15)", my: 2 }}
-                  />
-                  <Typography
-                    variant="subtitle2"
-                    fontWeight={800}
-                    sx={{ mb: 1.5, opacity: 0.9 }}
-                  >
-                    Held Bills ({heldBills.length})
-                  </Typography>
-                  <Stack spacing={1}>
-                    {heldBills.map((b) => (
-                      <Paper
-                        key={b.id}
-                        sx={{
-                          p: 1.5,
-                          borderRadius: "10px",
-                          cursor: "pointer",
-                          background: "rgba(255, 255, 255, 0.1)",
-                          color: "#fff",
-                          border: "1px solid rgba(255, 255, 255, 0.15)",
-                          transition: "all 0.2s ease",
-                          "&:hover": {
-                            background: "rgba(255, 255, 255, 0.2)",
-                            borderColor: "rgba(255, 255, 255, 0.3)",
-                          },
-                        }}
-                        onClick={() => handleRestoreHeldBill(b)}
-                      >
-                        <Box
-                          display="flex"
-                          justifyContent="space-between"
-                          alignItems="flex-start"
-                        >
-                          <Box>
-                            <Typography variant="body2" fontWeight={700}>
-                              {b.tabIndex === 0
-                                ? b.selectedPatient?.name
-                                : b.customerName || "Walk-in"}
-                            </Typography>
-                            <Typography variant="caption" sx={{ opacity: 0.7 }}>
-                              {b.cart.length} item(s) • ₹
-                              {b.finalAmount.toFixed(0)}
-                            </Typography>
-                          </Box>
-                          <IconButton
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteHeldBill(b.id);
-                            }}
-                            sx={{
-                              p: 0.2,
-                              color: "rgba(255,255,255,0.7)",
-                              "&:hover": { color: "#EF4444" },
-                            }}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </Box>
-                      </Paper>
-                    ))}
-                  </Stack>
-                </>
+            <IconButton
+              onClick={() => setShowStats(!showStats)}
+              sx={{
+                position: "absolute",
+                top: 80,
+                left: showStats ? -18 : -40,
+
+                width: 34,
+                height: 70,
+
+                borderRadius: "18px 0 0 18px",
+
+                bgcolor: "#1E3A8A",
+                color: "#fff",
+
+                boxShadow: 3,
+
+                "&:hover": {
+                  bgcolor: "#2563EB",
+                },
+
+                transition: "all .35s ease",
+                zIndex: 20,
+              }}
+            >
+              {showStats ? (
+                <KeyboardArrowRightIcon />
+              ) : (
+                <KeyboardArrowLeftIcon />
               )}
-            </CardContent>
-          </Card>
-
-          <IconButton
-            onClick={() => setShowStats(!showStats)}
-            sx={{
-              position: "absolute",
-              top: 80,
-              left: showStats ? -18 : -40,
-
-              width: 34,
-              height: 70,
-
-              borderRadius: "18px 0 0 18px",
-
-              bgcolor: "#1E3A8A",
-              color: "#fff",
-
-              boxShadow: 3,
-
-              "&:hover": {
-                bgcolor: "#2563EB",
-              },
-
-              transition: "all .35s ease",
-              zIndex: 20,
-            }}
-          >
-            {showStats ? <KeyboardArrowRightIcon /> : <KeyboardArrowLeftIcon />}
-          </IconButton>
-        </Box>
+            </IconButton>
+          </Box>
+        </Permission>
       </Box>
 
       {/* PRINT PREVIEW DIALOG */}

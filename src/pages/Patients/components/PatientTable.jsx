@@ -18,14 +18,10 @@ import {
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import VisibilityIcon from "@mui/icons-material/Visibility";
+import Permission from "../../../components/Permission";
 
-export default function PatientTable({
-  patients,
-  onEdit,
-  onDelete,
-  onView,
-}) {
-      if (!patients.length) {
+export default function PatientTable({ patients, onEdit, onDelete, onView }) {
+  if (!patients.length) {
     return (
       <Paper
         sx={{
@@ -34,10 +30,7 @@ export default function PatientTable({
           borderRadius: 3,
         }}
       >
-        <Typography
-          variant="h6"
-          color="text.secondary"
-        >
+        <Typography variant="h6" color="text.secondary">
           No Patients Found
         </Typography>
       </Paper>
@@ -53,9 +46,7 @@ export default function PatientTable({
       }}
     >
       <Table>
-
         <TableHead>
-
           <TableRow
             sx={{
               background: "#1E40AF",
@@ -65,55 +56,34 @@ export default function PatientTable({
               Patient ID
             </TableCell>
 
-            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
-              Name
-            </TableCell>
+            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>Name</TableCell>
 
             <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
               Gender
             </TableCell>
 
-            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
-              Age
-            </TableCell>
+            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>Age</TableCell>
 
-            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
-              Phone
-            </TableCell>
+            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>Phone</TableCell>
 
-            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
-              City
-            </TableCell>
+            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>City</TableCell>
 
             <TableCell align="center" sx={{ color: "#fff", fontWeight: 700 }}>
               Actions
             </TableCell>
-
           </TableRow>
-
         </TableHead>
 
         <TableBody>
-
-                      {patients.map((patient) => (
-            <TableRow
-              hover
-              key={patient.id}
-            >
-              <TableCell>
-                {patient.patientCode || patient.id}
-              </TableCell>
+          {patients.map((patient) => (
+            <TableRow hover key={patient.id}>
+              <TableCell>{patient.patientCode || patient.id}</TableCell>
 
               <TableCell>
                 <Box>
-                  <Typography fontWeight={600}>
-                    {patient.name}
-                  </Typography>
+                  <Typography fontWeight={600}>{patient.name}</Typography>
 
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                  >
+                  <Typography variant="caption" color="text.secondary">
                     {patient.bloodGroup}
                   </Typography>
                 </Box>
@@ -126,69 +96,46 @@ export default function PatientTable({
                     patient.gender === "Male"
                       ? "primary"
                       : patient.gender === "Female"
-                      ? "secondary"
-                      : "default"
+                        ? "secondary"
+                        : "default"
                   }
                   size="small"
                 />
               </TableCell>
 
-              <TableCell>
-                {patient.age}
-              </TableCell>
+              <TableCell>{patient.age}</TableCell>
 
-              <TableCell>
-                {patient.phone}
-              </TableCell>
+              <TableCell>{patient.phone}</TableCell>
 
-              <TableCell>
-                {patient.city}
-              </TableCell>
+              <TableCell>{patient.city}</TableCell>
 
               <TableCell align="center">
-
                 <Tooltip title="View">
-
-                  <IconButton
-                    color="info"
-                    onClick={() => onView(patient)}
-                  >
+                  <IconButton color="info" onClick={() => onView(patient)}>
                     <VisibilityIcon />
                   </IconButton>
-
                 </Tooltip>
 
                 <Tooltip title="Edit">
-
-                  <IconButton
-                    color="primary"
-                    onClick={() => onEdit(patient)}
-                  >
+                  <Permission permission="PATIENT_EDIT">
+                  <IconButton color="primary" onClick={() => onEdit(patient)}>
                     <EditIcon />
-                  </IconButton>
-
+                    </IconButton>
+                  </Permission>
                 </Tooltip>
 
                 <Tooltip title="Delete">
-
-                  <IconButton
-                    color="error"
-                    onClick={() => onDelete(patient)}
-                  >
-                    <DeleteIcon />
-                  </IconButton>
-
+                  <Permission permission="PATIENT_DELETE">
+                    <IconButton color="error" onClick={() => onDelete(patient)}>
+                      <DeleteIcon />
+                    </IconButton>
+                  </Permission>
                 </Tooltip>
-
               </TableCell>
-
             </TableRow>
           ))}
-
         </TableBody>
-
       </Table>
-
     </TableContainer>
   );
 }

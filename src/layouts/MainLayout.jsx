@@ -83,6 +83,10 @@ export default function MainLayout() {
       title: "Hospital Overview",
       subtitle: "Real-time healthcare analytics and clinic performance",
     },
+    "/pharmacy-dashboard": {
+      title: "Pharmacy Dashboard",
+      subtitle: "Sales, prescriptions, inventory and pharmacy alerts",
+    },
     "/patients": {
       title: "Patient Registry",
       subtitle: "Manage patient records and medical history",
@@ -411,7 +415,7 @@ export default function MainLayout() {
             flex: 1,
             width: "100%",
             minHeight: 0,
-            p: { xs: 1.5, md: 2.25 },
+            p: { xs: 1.5, sm: 2, lg: 2.5, xl: 3 },
             overflow: "auto",
             boxSizing: "border-box",
             backgroundColor: "#eef3f8",

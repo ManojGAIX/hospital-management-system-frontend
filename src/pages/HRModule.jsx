@@ -634,7 +634,7 @@ export default function HRModule() {
         <Grid size={{ xs: 12, lg: 8 }}>
           <Paper elevation={0} sx={panelSx}>
             <SectionHeader title="Attendance Summary" subtitle="Daily attendance, late entry, half day and absent tracking" />
-            <DataTable heads={["Employee ID", "Name", "Department", "In", "Out", "Hours", "Overtime", "Status"]} rows={attendance} />
+            <DataTable heads={["Employee ID", "Name", "Department", "In", "Out", "Hours", "Overtime", "Status", "Date"]} rows={attendance} />
           </Paper>
         </Grid>
         <Grid size={{ xs: 12, lg: 4 }}>

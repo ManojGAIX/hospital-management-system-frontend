@@ -140,8 +140,18 @@ const menuGroups = [
     label: "Pharmacy",
     icon: MedicationIcon,
     children: [
+      { label: "Pharmacy Dashboard", path: "/pharmacy-dashboard", icon: DashboardIcon },
       { label: "Billing", path: "/PharmacyBilling" },
       { label: "Billing History", path: "/PharmacyHistory" },
+    ],
+  },
+  {
+    id: "inpatient",
+    label: "Inpatient",
+    icon: BedIcon,
+    children: [
+      { label: "Beds & Wards", path: "/beds" },
+      { label: "Discharge Summary", path: "/discharge-summary" },
     ],
   },
   {
@@ -175,15 +185,7 @@ const menuGroups = [
       { label: "Documents", path: "/hr/documents" },
       { label: "Reports", path: "/hr/reports" },
     ],
-  },  {
-    id: "inpatient",
-    label: "Inpatient",
-    icon: BedIcon,
-    children: [
-      { label: "Beds & Wards", path: "/beds" },
-      { label: "Discharge Summary", path: "/discharge-summary" },
-    ],
-  },
+  },  
 ];
 
 const directMenuItems = [
@@ -198,16 +200,23 @@ export default function Sidebar({ open, onItemClick }) {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const permissions = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("permissions") || "[]");
-    } catch {
-      return [];
-    }
-  }, []);
+  const pageLinks = useMemo(() => {
+  try {
+    return JSON.parse(localStorage.getItem("pageLinks") || "[]");
+  } catch {
+    return [];
+  }
+}, []);
 
-  const role = localStorage.getItem("role") || "";
-  const hasPermission = (path) => permissions.includes(path) || (role === "ADMIN" && path.startsWith("/hr"));
+
+const role = localStorage.getItem("role") || "";
+
+const hasPermission = (path) => {
+  return (
+    pageLinks.includes(path) ||
+    (role === "ADMIN" && path.startsWith("/hr"))
+  );
+};
 
   const activeGroup = menuGroups.find((group) =>
     group.children.some((item) => item.path === location.pathname)

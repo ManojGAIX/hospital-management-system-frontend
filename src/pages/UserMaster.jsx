@@ -84,8 +84,8 @@ export default function UserMaster() {
       setLoadingPrivileges(true);
 
       const res = await api.get("api/privileges");
-      console.log("setPrivileges", res.data);
-console.log(res.data);
+ //     console.log("setPrivileges", res.data);
+//console.log(res.data);
       setPrivileges(res.data);
 
       groupPrivileges(res.data);
@@ -809,7 +809,7 @@ console.log(res.data);
                                     }
                                   />
                                 }
-                                label={getPrivilegeLabel(priv)}
+                                label={`${priv.permissionName} (${priv.permissionCode})`}
                               />
                             </Grid>
                           ))}

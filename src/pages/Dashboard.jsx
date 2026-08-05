@@ -8,8 +8,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
+  FormControl,
+  InputLabel,
   LinearProgress,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   Table,
   TableBody,
@@ -27,6 +32,7 @@ import AddCircleIcon from "@mui/icons-material/AddCircle";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import ArrowForwardIosIcon from "@mui/icons-material/ArrowForwardIos";
 import BedIcon from "@mui/icons-material/Bed";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import SearchIcon from "@mui/icons-material/Search";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import EventIcon from "@mui/icons-material/Event";
@@ -36,12 +42,16 @@ import LoginIcon from "@mui/icons-material/Login";
 import LogoutIcon from "@mui/icons-material/Logout";
 import PeopleIcon from "@mui/icons-material/People";
 import TodayIcon from "@mui/icons-material/Today";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 
 import { Link } from "react-router-dom";
 import { getAppointments } from "../api/appointmentApi";
-import { getHrAttendance, getHrDashboard, getHrLeaves } from "../api/hrApi";
-import { getLowStockMedicines } from "../api/medicineApi";
+import {
+  getHrAttendance,
+  getHrDashboard,
+  getHrLeaves,
+  getHrEmployees,
+  createHrAttendance,
+} from "../api/hrApi";
 import { getPatients } from "../api/patientApi";
 import api from "../services/api";
 import { getMedicineLabel } from "../utils/medicineFormatter";
@@ -93,7 +103,13 @@ function tableHeadSx(gradient) {
 }
 
 function todayKey() {
-  return new Date().toISOString().split("T")[0];
+  // Use the user's local calendar date. `toISOString()` uses UTC and can
+  // otherwise select the previous/next day's attendance around midnight.
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function datePart(value) {
@@ -107,11 +123,44 @@ function isToday(value) {
 
 function formatTime(value) {
   if (!value) return "-";
-  return new Date(value).toLocaleTimeString("en-IN", {
+  const time = String(value).trim();
+  if (time === "-" || time.toUpperCase() === "NULL") return "-";
+
+  const matchedTime = time.match(/^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+  if (matchedTime) {
+    const hours = Number(matchedTime[1]);
+    const minutes = Number(matchedTime[2]);
+    if (hours <= 23 && minutes <= 59) {
+      const period = hours >= 12 ? "PM" : "AM";
+      const displayHour = hours % 12 || 12;
+      return `${String(displayHour).padStart(2, "0")}:${String(minutes).padStart(2, "0")} ${period}`;
+    }
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return time;
+  return date.toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
   });
+}
+
+function currentTimeKey() {
+  return new Date().toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function normalizeEmployee(employee) {
+  return {
+    ...employee,
+    id: employee.employeeId || employee.employee_id || employee.id || "",
+    name: employee.employeeName || employee.employee_name || employee.name || "",
+    department: employee.department || "General",
+  };
 }
 
 function formatTodayLabel() {
@@ -132,6 +181,420 @@ function statusChipColor(status) {
   if (["cancelled", "absent", "rejected", "critical"].includes(value))
     return "error";
   return "default";
+}
+
+const defaultEmployeesList = [
+  { id: "MH-EMP-2026-001", name: "Dr. Arjun Mehta", department: "Doctors" },
+  { id: "MH-EMP-2026-002", name: "Mary Thomas", department: "Nursing" },
+  { id: "MH-EMP-2026-003", name: "Rakesh Kumar", department: "Laboratory" },
+  { id: "MH-EMP-2026-004", name: "Sanjay Das", department: "Reception" },
+  { id: "MH-EMP-2026-005", name: "Neha Gupta", department: "Accounts" },
+];
+
+function formatDisplayDate(val) {
+  if (!val || val === "-") return "-";
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return String(val);
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function getAttendanceDetails(row) {
+  if (Array.isArray(row)) {
+    return {
+      id: row[0] || "-",
+      name: row[1] || "-",
+      department: row[2] || "-",
+      in: row[3] || "-",
+      out: row[4] || "-",
+      hours: row[5] || "-",
+      overtime: row[6] || "-",
+      status: row[7] || "-",
+      date: row[8] || "",
+    };
+  }
+  return {
+    id: row.employeeId || row.employee_id || "-",
+    name: row.employeeName || row.employee_name || row.name || "-",
+    department: row.department || "-",
+    in: row.inTime || row.in_time || row.in || "-",
+    out: row.outTime || row.out_time || row.out || "-",
+    hours: row.totalHours || row.total_hours || row.hours || "-",
+    overtime: row.overtime || "-",
+    status: row.status || "-",
+    date: row.attendanceDate || row.attendance_date || row.date || "",
+  };
+}
+
+function calculateAttendanceHours(inTimeStr, outTimeStr) {
+  const parseTimeToMinutes = (tStr) => {
+    if (!tStr || tStr === "-" || tStr === "NULL") return null;
+    const cleanStr = String(tStr).trim();
+    const parts = cleanStr.split(" ");
+    const timePart = parts[0];
+    const modifier = parts[1] ? parts[1].toUpperCase() : null;
+
+    let [h, m] = timePart.split(":").map(Number);
+    if (isNaN(h)) return null;
+    if (isNaN(m)) m = 0;
+
+    if (modifier === "PM" && h < 12) h += 12;
+    if (modifier === "AM" && h === 12) h = 0;
+
+    return h * 60 + m;
+  };
+
+  const startMins = parseTimeToMinutes(inTimeStr);
+  const endMins = parseTimeToMinutes(outTimeStr);
+
+  if (startMins === null || endMins === null || endMins < startMins) {
+    return { totalHours: "8h", overtime: "0h" };
+  }
+
+  const diffMins = endMins - startMins;
+  const h = Math.floor(diffMins / 60);
+  const m = diffMins % 60;
+  const totalHoursStr = m > 0 ? `${h}h ${m}m` : `${h}h`;
+
+  const standardMins = 8 * 60;
+  let overtimeStr = "0h";
+  if (diffMins > standardMins) {
+    const otMins = diffMins - standardMins;
+    const otH = Math.floor(otMins / 60);
+    const otM = otMins % 60;
+    if (otH > 0 && otM > 0) overtimeStr = `${otH}h ${otM}m`;
+    else if (otH > 0) overtimeStr = `${otH}h`;
+    else overtimeStr = `${otM}m`;
+  }
+
+  return { totalHours: totalHoursStr, overtime: overtimeStr };
+}
+
+function getEmployeeTodayAttendance(empId, empName, attendanceRows) {
+  if (!empId && !empName) return null;
+  const found = attendanceRows.find((row) => {
+    const details = getAttendanceDetails(row);
+    if (!isToday(details.date)) return false;
+    if (Array.isArray(row)) {
+      return (
+        (empId && String(row[0]) === String(empId)) ||
+        (empName && String(row[1]).toLowerCase() === String(empName).toLowerCase())
+      );
+    } else {
+      return (
+        (empId && String(details.id) === String(empId)) ||
+        (empName &&
+          String(details.name).toLowerCase() ===
+            String(empName).toLowerCase())
+      );
+    }
+  });
+  if (!found) return null;
+  return getAttendanceDetails(found);
+}
+
+function StaffCheckInCard({
+  employees,
+  attendanceRows,
+  onCheckIn,
+  onCheckOut,
+  selectedEmpId,
+  setSelectedEmpId,
+}) {
+  const selectedEmp = useMemo(() => {
+    return employees.find((e) => String(e.id) === String(selectedEmpId));
+  }, [employees, selectedEmpId]);
+
+  const currentRecord = useMemo(() => {
+    if (!selectedEmp) return null;
+    return getEmployeeTodayAttendance(
+      selectedEmp.id,
+      selectedEmp.name,
+      attendanceRows,
+    );
+  }, [selectedEmp, attendanceRows]);
+
+  const inTime =
+    currentRecord && currentRecord.in !== "-" ? currentRecord.in : null;
+  const outTime =
+    currentRecord && currentRecord.out !== "-" ? currentRecord.out : null;
+
+  const isNotCheckedIn = !inTime;
+  const isCheckedInOnly = Boolean(inTime && !outTime);
+  const isCompleted = Boolean(inTime && outTime);
+
+  const statusLabel = isCompleted
+    ? "Completed"
+    : isCheckedInOnly
+      ? currentRecord?.status || "Present"
+      : "Not Checked In";
+
+  const statusChipColor = isCompleted
+    ? "success"
+    : isCheckedInOnly
+      ? "success"
+      : "default";
+
+  return (
+    <SectionCard
+      title="Staff Check-In / Check-Out"
+      subtitle="Staff Attendance Portal"
+      gradient={gradients.violet}
+    >
+      <Box sx={{ p: 1 }}>
+        <FormControl fullWidth size="small" sx={{ mb: 2 }}>
+          <InputLabel id="staff-select-label" sx={{ fontWeight: 700 }}>
+            Employee
+          </InputLabel>
+          <Select
+            labelId="staff-select-label"
+            value={selectedEmpId}
+            label="Employee"
+            onChange={(e) => setSelectedEmpId(e.target.value)}
+            sx={{ borderRadius: 2.5, fontWeight: 850 }}
+          >
+            <MenuItem value="">
+              <em>Select Employee ▼</em>
+            </MenuItem>
+            {employees.map((emp) => (
+              <MenuItem key={emp.id} value={emp.id} sx={{ fontWeight: 700 }}>
+                {emp.name} ({emp.department})
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        {!selectedEmp ? (
+          <Paper
+            elevation={0}
+            sx={{
+              p: 2.5,
+              textAlign: "center",
+              borderRadius: 3,
+              bgcolor: "rgba(124,58,237,0.05)",
+              border: "1px dashed rgba(124,58,237,0.3)",
+            }}
+          >
+            <Typography
+              variant="body2"
+              sx={{ color: palette.muted, fontWeight: 700 }}
+            >
+              Select an employee above to check in or check out.
+            </Typography>
+          </Paper>
+        ) : (
+          <Paper
+            elevation={0}
+            sx={{
+              p: 2,
+              borderRadius: 3,
+              bgcolor: "rgba(255,255,255,0.7)",
+              border: "1px solid rgba(148, 163, 184, 0.3)",
+            }}
+          >
+            <Stack spacing={1.5}>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <Typography
+                  variant="body2"
+                  sx={{ color: palette.muted, fontWeight: 800 }}
+                >
+                  Current Status
+                </Typography>
+                <Chip
+                  size="small"
+                  label={statusLabel}
+                  color={statusChipColor}
+                  sx={{ fontWeight: 900, px: 1 }}
+                />
+              </Box>
+
+              <Divider sx={{ borderStyle: "dashed" }} />
+
+              <Grid container spacing={1.5}>
+                <Grid size={{ xs: 6 }}>
+                  <Box
+                    sx={{
+                      p: 1.2,
+                      borderRadius: 2,
+                      bgcolor: "rgba(37,99,235,0.06)",
+                      border: "1px solid rgba(37,99,235,0.15)",
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      sx={{ color: palette.muted, fontWeight: 800 }}
+                    >
+                      Check In
+                    </Typography>
+                    <Typography
+                      variant="h6"
+                      sx={{
+                        fontWeight: 900,
+                        color: inTime ? palette.blue : palette.muted,
+                      }}
+                    >
+                      {inTime ? formatTime(inTime) : "--"}
+                    </Typography>
+                  </Box>
+                </Grid>
+
+                <Grid size={{ xs: 6 }}>
+                  <Box
+                    sx={{
+                      p: 1.2,
+                      borderRadius: 2,
+                      bgcolor: "rgba(217,119,6,0.06)",
+                      border: "1px solid rgba(217,119,6,0.15)",
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      sx={{ color: palette.muted, fontWeight: 800 }}
+                    >
+                      Check Out
+                    </Typography>
+                    <Typography
+                      variant="h6"
+                      sx={{
+                        fontWeight: 900,
+                        color: outTime ? palette.amber : palette.muted,
+                      }}
+                    >
+                      {outTime ? formatTime(outTime) : "--"}
+                    </Typography>
+                  </Box>
+                </Grid>
+              </Grid>
+
+              {isCompleted && (
+                <Stack spacing={1} sx={{ mt: 1 }}>
+                  <Grid container spacing={1}>
+                    <Grid size={{ xs: 6 }}>
+                      <Box
+                        sx={{
+                          p: 1,
+                          borderRadius: 2,
+                          bgcolor: "rgba(5,150,105,0.06)",
+                          textAlign: "center",
+                        }}
+                      >
+                        <Typography
+                          variant="caption"
+                          sx={{ color: palette.muted, fontWeight: 700 }}
+                        >
+                          Worked Hours
+                        </Typography>
+                        <Typography
+                          variant="subtitle2"
+                          sx={{ fontWeight: 900, color: palette.green }}
+                        >
+                          {currentRecord?.hours || "--"}
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid size={{ xs: 6 }}>
+                      <Box
+                        sx={{
+                          p: 1,
+                          borderRadius: 2,
+                          bgcolor: "rgba(124,58,237,0.06)",
+                          textAlign: "center",
+                        }}
+                      >
+                        <Typography
+                          variant="caption"
+                          sx={{ color: palette.muted, fontWeight: 700 }}
+                        >
+                          Overtime
+                        </Typography>
+                        <Typography
+                          variant="subtitle2"
+                          sx={{ fontWeight: 900, color: palette.violet }}
+                        >
+                          {currentRecord?.overtime || "0h"}
+                        </Typography>
+                      </Box>
+                    </Grid>
+                  </Grid>
+
+                  <Box
+                    sx={{
+                      p: 1.2,
+                      borderRadius: 2,
+                      bgcolor: "rgba(5,150,105,0.12)",
+                      border: "1px solid rgba(5,150,105,0.3)",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1,
+                    }}
+                  >
+                    <CheckCircleIcon color="success" fontSize="small" />
+                    <Typography
+                      variant="body2"
+                      sx={{ fontWeight: 900, color: palette.green }}
+                    >
+                      ✓ Attendance Completed
+                    </Typography>
+                  </Box>
+                </Stack>
+              )}
+
+              <Stack direction="row" spacing={1.5} sx={{ mt: 1.5 }}>
+                <Button
+                  fullWidth
+                  variant="contained"
+                  color="success"
+                  startIcon={<CheckCircleIcon />}
+                  disabled={!isNotCheckedIn}
+                  onClick={() => onCheckIn(selectedEmp)}
+                  sx={{
+                    fontWeight: 900,
+                    textTransform: "none",
+                    borderRadius: 2.5,
+                    py: 1,
+                    boxShadow: !isNotCheckedIn
+                      ? "none"
+                      : "0 6px 16px rgba(5,150,105,0.3)",
+                  }}
+                >
+                  Check In
+                </Button>
+
+                <Button
+                  fullWidth
+                  variant="contained"
+                  color="warning"
+                  startIcon={<LogoutIcon />}
+                  disabled={!isCheckedInOnly}
+                  onClick={() => onCheckOut(selectedEmp)}
+                  sx={{
+                    fontWeight: 900,
+                    textTransform: "none",
+                    borderRadius: 2.5,
+                    py: 1,
+                    boxShadow: !isCheckedInOnly
+                      ? "none"
+                      : "0 6px 16px rgba(217,119,6,0.3)",
+                  }}
+                >
+                  Check Out
+                </Button>
+              </Stack>
+            </Stack>
+          </Paper>
+        )}
+      </Box>
+    </SectionCard>
+  );
 }
 
 function normalizeRoomType(value) {
@@ -515,18 +978,166 @@ export default function Dashboard() {
   const [patientsList, setPatientsList] = useState([]);
   const [beds, setBeds] = useState([]);
   const [dischargeSummaries, setDischargeSummaries] = useState([]);
-  const [lowStockMedicines, setLowStockMedicines] = useState([]);
   const [hrSummary, setHrSummary] = useState({
     totalEmployees: 0,
     activeEmployees: 0,
     pendingLeaves: 0,
   });
   const [attendanceRows, setAttendanceRows] = useState([]);
+  const [selectedEmpId, setSelectedEmpId] = useState("");
+  const [employeesList, setEmployeesList] = useState(defaultEmployeesList);
   const [leaveRows, setLeaveRows] = useState([]);
   const [openPatients, setOpenPatients] = useState(false);
   const [selectedWard, setSelectedWard] = useState(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+
+  const handleCheckIn = async (employee) => {
+    if (!employee) return;
+    const timeStr = currentTimeKey();
+    const today = todayKey();
+
+    try {
+      await createHrAttendance({
+        employeeId: employee.id,
+        employeeName: employee.name,
+        department: employee.department || "General",
+        attendanceDate: today,
+        inTime: timeStr,
+        // The database stores this as a nullable TIME value until checkout.
+        outTime: null,
+        totalHours: "0h",
+        overtime: "0h",
+        status: "Present",
+      });
+    } catch (err) {
+      console.warn("Backend API save during check-in:", err);
+      return;
+    }
+
+    setAttendanceRows((prev) => {
+      const updated = [...prev];
+      const idx = updated.findIndex((row) => {
+        const d = getAttendanceDetails(row);
+        const id = d.id;
+        return (
+          String(id) === String(employee.id) ||
+          d.name.toLowerCase() === employee.name.toLowerCase()
+        );
+      });
+
+      if (idx >= 0) {
+        const existing = updated[idx];
+        if (Array.isArray(existing)) {
+          const newRow = [...existing];
+          newRow[3] = timeStr;
+          newRow[4] = "-";
+          newRow[7] = "Present";
+          updated[idx] = newRow;
+        } else {
+          updated[idx] = {
+            ...existing,
+            inTime: timeStr,
+            outTime: "-",
+            status: "Present",
+          };
+        }
+      } else {
+        const newRow = [
+          employee.id,
+          employee.name,
+          employee.department || "General",
+          timeStr,
+          "-",
+          "0h",
+          "0h",
+          "Present",
+          today,
+        ];
+        updated.push(newRow);
+      }
+
+      return updated;
+    });
+  };
+
+  const handleCheckOut = async (employee) => {
+    if (!employee) return;
+    const outTimeStr = currentTimeKey();
+    const today = todayKey();
+
+    let inTimeStr = "09:00 AM";
+    let calculatedHours = "8h";
+    let calculatedOvertime = "0h";
+
+    const currentRecord = attendanceRows.find((row) => {
+      const d = getAttendanceDetails(row);
+      const id = d.id;
+      return (
+        String(id) === String(employee.id) ||
+        d.name.toLowerCase() === employee.name.toLowerCase()
+      );
+    });
+
+    if (currentRecord) {
+      const d = getAttendanceDetails(currentRecord);
+      if (d.in && d.in !== "-") inTimeStr = d.in;
+      const res = calculateAttendanceHours(inTimeStr, outTimeStr);
+      calculatedHours = res.totalHours;
+      calculatedOvertime = res.overtime;
+    }
+
+    try {
+      await createHrAttendance({
+        employeeId: employee.id,
+        employeeName: employee.name,
+        department: employee.department || "General",
+        attendanceDate: today,
+        inTime: inTimeStr,
+        outTime: outTimeStr,
+        totalHours: calculatedHours,
+        overtime: calculatedOvertime,
+        status: "Completed",
+      });
+    } catch (err) {
+      console.warn("Backend API save during check-out:", err);
+      return;
+    }
+
+    setAttendanceRows((prev) => {
+      const updated = [...prev];
+      const idx = updated.findIndex((row) => {
+        const d = getAttendanceDetails(row);
+        const id = d.id;
+        return (
+          String(id) === String(employee.id) ||
+          d.name.toLowerCase() === employee.name.toLowerCase()
+        );
+      });
+
+      if (idx >= 0) {
+        const existing = updated[idx];
+        if (Array.isArray(existing)) {
+          const newRow = [...existing];
+          newRow[4] = outTimeStr;
+          newRow[5] = calculatedHours;
+          newRow[6] = calculatedOvertime;
+          newRow[7] = "Completed";
+          updated[idx] = newRow;
+        } else {
+          updated[idx] = {
+            ...existing,
+            outTime: outTimeStr,
+            totalHours: calculatedHours,
+            overtime: calculatedOvertime,
+            status: "Completed",
+          };
+        }
+      }
+
+      return updated;
+    });
+  };
 
   const fetchDashboardData = async () => {
     setLoading(true);
@@ -534,21 +1145,21 @@ export default function Dashboard() {
       const [
         patientsRes,
         appointmentsRes,
-        lowStockRes,
         hrSummaryRes,
         attendanceRes,
         leavesRes,
         bedsRes,
         dischargeRes,
+        employeesRes,
       ] = await Promise.allSettled([
         getPatients(),
         getAppointments(),
-        getLowStockMedicines(),
         getHrDashboard(),
         getHrAttendance(),
         getHrLeaves(),
         api.get("/api/beds"),
         api.get("/api/discharge-summaries"),
+        getHrEmployees(),
       ]);
 
       setPatientsList(
@@ -561,16 +1172,30 @@ export default function Dashboard() {
           ? appointmentsRes.value.data || []
           : [],
       );
-      setLowStockMedicines(
-        lowStockRes.status === "fulfilled" ? lowStockRes.value.data || [] : [],
-      );
       if (hrSummaryRes.status === "fulfilled")
         setHrSummary(hrSummaryRes.value.data || {});
-      setAttendanceRows(
-        attendanceRes.status === "fulfilled"
-          ? attendanceRes.value.data || []
-          : [],
-      );
+
+      if (
+        attendanceRes.status === "fulfilled" &&
+        Array.isArray(attendanceRes.value.data)
+      ) {
+        const todayBackendRows = attendanceRes.value.data.filter((r) => {
+          const d = getAttendanceDetails(r);
+          return isToday(d.date);
+        });
+        setAttendanceRows(todayBackendRows);
+      } else {
+        setAttendanceRows([]);
+      }
+
+      if (
+        employeesRes.status === "fulfilled" &&
+        Array.isArray(employeesRes.value.data) &&
+        employeesRes.value.data.length > 0
+      ) {
+        setEmployeesList(employeesRes.value.data.map(normalizeEmployee));
+      }
+
       setLeaveRows(
         leavesRes.status === "fulfilled" ? leavesRes.value.data || [] : [],
       );
@@ -644,12 +1269,16 @@ export default function Dashboard() {
       isToday(summary.dateOfDischarge),
     ).length;
 
-    const presentToday = attendanceRows.filter((row) =>
-      ["Present", "Late Entry"].includes(String(row[7] || "")),
-    ).length;
-    const absentToday = attendanceRows.filter(
-      (row) => String(row[7] || "") === "Absent",
-    ).length;
+    const presentToday = attendanceRows.filter((row) => {
+      const status = Array.isArray(row) ? row[7] : row.status;
+      return ["Present", "Late Entry", "Completed"].includes(
+        String(status || ""),
+      );
+    }).length;
+    const absentToday = attendanceRows.filter((row) => {
+      const status = Array.isArray(row) ? row[7] : row.status;
+      return String(status || "") === "Absent";
+    }).length;
     const onLeaveToday = leaveRows.filter((leave) => {
       const start = datePart(leave[3]);
       const end = datePart(leave[4]);
@@ -754,21 +1383,22 @@ export default function Dashboard() {
       gradient: gradients.amber,
     },
     {
-      title: "Low Stock",
-      value: lowStockMedicines.length,
-      detail: `${lowStockMedicines.length} items below threshold`,
-      icon: WarningAmberIcon,
-      accent: palette.red,
-      gradient: gradients.red,
+      title: "Today's Registrations",
+      value: dashboardStats.newPatientsToday,
+      detail: `${patientsList.length} total registered patients`,
+      icon: PeopleIcon,
+      accent: palette.indigo, 
+      gradient: gradients.indigo,
     },
   ];
 
   return (
     <Box
       sx={{
-        p: { xs: 1.5, md: 2.5 },
+        width: "100%",
+        p: { xs: 1.5, sm: 2, lg: 2.5, xl: 3 },
         background: palette.page,
-        minHeight: "100vh",
+        minHeight: "100%",
       }}
     >
       <Paper elevation={0} sx={{ ...glassSx, p: 0, mb: 2, overflow: "hidden" }}>
@@ -778,8 +1408,10 @@ export default function Dashboard() {
             px: { xs: 2, md: 2.5 },
             py: { xs: 1.75, md: 2 },
             display: "flex",
+            flexDirection: { xs: "column", sm: "row" },
             alignItems: "center",
             justifyContent: "space-between",
+            gap: { xs: 1.5, sm: 2 },
             width: "100%",
           }}
         >
@@ -835,10 +1467,15 @@ export default function Dashboard() {
 
       {loading && <LinearProgress sx={{ mb: 2, borderRadius: 999 }} />}
 
-      <Grid container spacing={1.25} alignItems="stretch" sx={{ mb: 2 }}>
+      <Grid
+        container
+        spacing={{ xs: 1.25, lg: 1.5 }}
+        alignItems="stretch"
+        sx={{ mb: { xs: 1.5, lg: 2 } }}
+      >
         {topMetrics.map((metric) => (
           <Grid
-            size={{ xs: 12, sm: 6, md: 3, lg: 2, xl: 2 }}
+            size={{ xs: 12, sm: 6, md: 2 }}
             key={metric.title}
           >
             <StatCard {...metric} />
@@ -846,7 +1483,12 @@ export default function Dashboard() {
         ))}
       </Grid>
 
-      <Grid container spacing={1.25} alignItems="stretch" sx={{ mb: 2 }}>
+      <Grid
+        container
+        spacing={{ xs: 1.25, lg: 1.5 }}
+        alignItems="stretch"
+        sx={{ mb: { xs: 1.5, lg: 2 } }}
+      >
         <Grid size={{ xs: 12, md: 4 }}>
           <SectionCard
             title="Today's Activity"
@@ -1075,7 +1717,7 @@ export default function Dashboard() {
       </Grid>
 
       <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid size={{ xs: 12, lg: 7 }}>
+        <Grid size={{ xs: 12, lg: 6 }}>
           <SectionCard
             title="Upcoming Appointments"
             subtitle="Next scheduled visits"
@@ -1143,69 +1785,83 @@ export default function Dashboard() {
           </SectionCard>
         </Grid>
 
-        <Grid size={{ xs: 12, lg: 5 }}>
+        <Grid size={{ xs: 12, lg: 6 }}>
+          <StaffCheckInCard
+            employees={employeesList}
+            attendanceRows={attendanceRows}
+            onCheckIn={handleCheckIn}
+            onCheckOut={handleCheckOut}
+            selectedEmpId={selectedEmpId}
+            setSelectedEmpId={setSelectedEmpId}
+          />
+        </Grid>
+      </Grid>
+
+      <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid size={{ xs: 12 }}>
           <SectionCard
-            title="Low Stock Medicines"
-            subtitle="Pharmacy inventory alerts"
-            gradient={gradients.red}
-            action={
-              <Button
-                size="small"
-                component={Link}
-                to="/current-stock"
-                endIcon={<ArrowForwardIcon />}
-                sx={{ fontWeight: 800, textTransform: "none" }}
-              >
-                Stock
-              </Button>
-            }
+            title="Attendance Summary"
+            subtitle="Daily attendance, late entry, half day and absent tracking"
+            gradient={gradients.blue}
+            // action={
+            //   <Button
+            //     size="small"
+            //     component={Link}
+            //     to="/hr"
+            //     endIcon={<ArrowForwardIcon />}
+            //     sx={{ fontWeight: 800, textTransform: "none" }}
+            //   >
+            //     View All
+            //   </Button>
+            // }
           >
             <TableContainer>
               <Table size="small">
-                <TableHead sx={tableHeadSx(gradients.red)}>
+                <TableHead sx={tableHeadSx(gradients.blue)}>
                   <TableRow>
-                    <TableCell>Medicine</TableCell>
-                    <TableCell>Stock</TableCell>
+                    <TableCell>Date</TableCell>
+                    <TableCell>Employee Name</TableCell>
+                    <TableCell>In</TableCell>
+                    <TableCell>Out</TableCell>
+                    <TableCell>Hours</TableCell>
+                    <TableCell>Overtime</TableCell>
                     <TableCell>Status</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {lowStockMedicines.slice(0, 6).map((medicine, index) => {
-                    const stock = Number(
-                      medicine.stockQuantity || medicine.stock || 0,
-                    );
+                  {attendanceRows.map((row, index) => {
+                    const item = getAttendanceDetails(row);
                     return (
-                      <TableRow key={medicine.id || index} hover>
+                      <TableRow key={index} hover>
+                        <TableCell sx={{ fontWeight: 700, color: palette.muted }}>
+                          {formatDisplayDate(item.date)}
+                        </TableCell>
                         <TableCell sx={{ fontWeight: 800 }}>
-                          {getMedicineLabel(medicine) || medicine.medicineName}
+                          {item.name}
                         </TableCell>
-                        <TableCell
-                          sx={{
-                            fontWeight: 900,
-                            color: stock <= 5 ? palette.red : palette.amber,
-                          }}
-                        >
-                          {stock}
-                        </TableCell>
+                        <TableCell>{formatTime(item.in)}</TableCell>
+                        <TableCell>{formatTime(item.out)}</TableCell>
+                        <TableCell>{item.hours}</TableCell>
+                        <TableCell>{item.overtime}</TableCell>
                         <TableCell>
                           <Chip
                             size="small"
-                            label={stock <= 5 ? "Critical" : "Low Stock"}
-                            color={stock <= 5 ? "error" : "warning"}
+                            label={item.status}
+                            color={statusChipColor(item.status)}
                             sx={{ fontWeight: 800 }}
                           />
                         </TableCell>
                       </TableRow>
                     );
                   })}
-                  {!lowStockMedicines.length && (
+                  {!attendanceRows.length && (
                     <TableRow>
                       <TableCell
-                        colSpan={3}
+                        colSpan={7}
                         align="center"
                         sx={{ py: 3, color: palette.muted, fontWeight: 800 }}
                       >
-                        No low stock medicines.
+                        No attendance records found for today.
                       </TableCell>
                     </TableRow>
                   )}

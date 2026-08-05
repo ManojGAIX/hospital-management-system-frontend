@@ -254,18 +254,18 @@ export default function Medicines() {
       alert("Unit is mandatory.");
       return;
     }
-    if (!batchNo) {
-      alert("Batch Number is mandatory.");
-      return;
-    }
-    if (!supplier) {
-      alert("Supplier is mandatory.");
-      return;
-    }
-    if (!expiryDate) {
-      alert("Expiry Date is mandatory.");
-      return;
-    }
+    // if (!batchNo) {
+    //   alert("Batch Number is mandatory.");
+    //   return;
+    // }
+    // if (!supplier) {
+    //   alert("Supplier is mandatory.");
+    //   return;
+    // }
+    // if (!expiryDate) {
+    //   alert("Expiry Date is mandatory.");
+    //   return;
+    // }
 
     // Expiry Date must be after the current date
     const expDate = new Date(expiryDate);
@@ -277,28 +277,28 @@ export default function Medicines() {
     }
 
     // Stock Quantity cannot be negative
-    if (Number(stockQuantity) < 0) {
-      alert("Stock Quantity cannot be negative.");
-      return;
-    }
+    // if (Number(stockQuantity) < 0) {
+    //   alert("Stock Quantity cannot be negative.");
+    //   return;
+    // }
 
-    // Purchase Price validation
-    if (Number(purchasePrice) <= 0) {
-      alert("Purchase Price must be greater than zero.");
-      return;
-    }
+    // // Purchase Price validation
+    // if (Number(purchasePrice) <= 0) {
+    //   alert("Purchase Price must be greater than zero.");
+    //   return;
+    // }
 
-    // MRP validation
-    if (Number(mrp) < Number(purchasePrice)) {
-      alert("MRP should be greater than or equal to Purchase Price.");
-      return;
-    }
+    // // MRP validation
+    // if (Number(mrp) < Number(purchasePrice)) {
+    //   alert("MRP should be greater than or equal to Purchase Price.");
+    //   return;
+    // }
 
-    // Selling Price validation
-    if (Number(price) < Number(purchasePrice)) {
-      alert("Selling Price should be greater than or equal to Purchase Price.");
-      return;
-    }
+    // // Selling Price validation
+    // if (Number(price) < Number(purchasePrice)) {
+    //   alert("Selling Price should be greater than or equal to Purchase Price.");
+    //   return;
+    // }
 
     // Batch Number cannot be duplicated for the same medicine
     const duplicate = medicines.find(
@@ -921,14 +921,79 @@ export default function Medicines() {
                 sx={{ background: "linear-gradient(90deg, #1E40AF, #3B82F6)" }}
               >
                 <TableRow>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }}>SI No</TableCell>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }}>ITEM CODE</TableCell>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }}>MEDICINE NAME</TableCell>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }}>BATCH NO</TableCell>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }}>EXPIRY DATE</TableCell>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }}>STOCK QTY</TableCell>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }}>STATUS</TableCell>
-                  <TableCell sx={{ color: "#fff", fontWeight: "bold", whiteSpace: "nowrap" }} align="center">ACTIONS</TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    SI No
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    ITEM CODE
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    MEDICINE NAME
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    BATCH NO
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    EXPIRY DATE
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    STOCK QTY
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    STATUS
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      whiteSpace: "nowrap",
+                    }}
+                    align="center"
+                  >
+                    ACTIONS
+                  </TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -942,7 +1007,9 @@ export default function Medicines() {
                         "&:nth-of-type(even)": { backgroundColor: "#f8faff" },
                       }}
                     >
-                      <TableCell sx={{ fontWeight: "500", textAlign: "center" }}>
+                      <TableCell
+                        sx={{ fontWeight: "500", textAlign: "center" }}
+                      >
                         {page * rowsPerPage + index + 1}
                       </TableCell>
                       <TableCell sx={{ fontWeight: "bold", color: "#1e3a8a" }}>
@@ -951,7 +1018,9 @@ export default function Medicines() {
                       <TableCell sx={{ fontWeight: 600, color: "#0F172A" }}>
                         {med.medicineName}
                       </TableCell>
-                      <TableCell sx={{ fontWeight: "monospace", color: "#0F172A" }}>
+                      <TableCell
+                        sx={{ fontWeight: "monospace", color: "#0F172A" }}
+                      >
                         {med.batchNo}
                       </TableCell>
                       <TableCell sx={{ whiteSpace: "nowrap" }}>
@@ -1116,6 +1185,15 @@ export default function Medicines() {
                 <MenuItem value="TABLET">TABLET</MenuItem>
                 <MenuItem value="CAPSULE">CAPSULE</MenuItem>
                 <MenuItem value="CREAM">CREAM</MenuItem>
+                <MenuItem value="POWDER">POWDER</MenuItem>
+                <MenuItem value="GEL">GEL</MenuItem>
+                <MenuItem value="SALUTION">SALUTION</MenuItem>
+                <MenuItem value="EMULSION">EMULSION</MenuItem>
+                <MenuItem value="SUSPENSION">SUSPENSION</MenuItem>
+                <MenuItem value="GRANULES">GRANULES</MenuItem>
+                <MenuItem value="PATCH">PATCH</MenuItem>
+                <MenuItem value="CONSUMABLES">CONSUMABLES</MenuItem>
+                <MenuItem value="LOTION">LOTION</MenuItem>
                 <MenuItem value="OTHER">OTHER</MenuItem>
               </TextField>
             </Grid>
@@ -1137,6 +1215,13 @@ export default function Medicines() {
                 <MenuItem value="OINTMENT">OINTMENT</MenuItem>
                 <MenuItem value="SUSPENSION">SUSPENSION</MenuItem>
                 <MenuItem value="POWDER">POWDER</MenuItem>
+                <MenuItem value="GEL">GEL</MenuItem>
+                <MenuItem value="SALUTION">SALUTION</MenuItem>
+                <MenuItem value="EMULSION">EMULSION</MenuItem>
+                <MenuItem value="SUSPENSION">SUSPENSION</MenuItem>
+                <MenuItem value="GRANULES">GRANULES</MenuItem>
+                <MenuItem value="ANTIBIOTIC">ANTIBIOTIC</MenuItem>
+                <MenuItem value="PAIN KILLER">PAIN KILLER</MenuItem>
               </TextField>
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -1154,7 +1239,7 @@ export default function Medicines() {
                 <MenuItem value="STRIP">STRIP</MenuItem>
                 <MenuItem value="BOTTLE">BOTTLE</MenuItem>
                 <MenuItem value="VIAL">VIAL</MenuItem>
-                <MenuItem value="VIAL">AMPOULE</MenuItem>
+                <MenuItem value="AMPOULE">AMPOULE</MenuItem>
                 <MenuItem value="INJECTION">INJECTION</MenuItem>
                 <MenuItem value="TUBE">TUBE</MenuItem>
                 <MenuItem value="PACK">PACK</MenuItem>
@@ -1188,7 +1273,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, md: 4 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 size="small"
                 label="Batch No"
                 value={batchNo}
@@ -1199,7 +1284,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, md: 4 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 select
                 size="small"
                 label="Supplier"
@@ -1232,7 +1317,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, sm: 6, md: 2 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 size="small"
                 label="Expiry Date"
                 type="date"
@@ -1274,7 +1359,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 type="number"
                 size="small"
                 label="Purchase Price (₹)"
@@ -1286,7 +1371,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 type="number"
                 size="small"
                 label="MRP (₹)"
@@ -1298,7 +1383,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 type="number"
                 size="small"
                 label="Selling Price (₹)"
@@ -1336,7 +1421,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 type="number"
                 size="small"
                 label="Stock Qty"
@@ -1348,7 +1433,7 @@ export default function Medicines() {
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
                 fullWidth
-                required
+                //  required
                 type="number"
                 size="small"
                 label="Minimum Stock"

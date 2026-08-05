@@ -78,6 +78,8 @@ import autoTable from "jspdf-autotable";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 
+import Permission from "../components/Permission";
+
 export default function Appointments() {
   const location = useLocation();
   const [appointments, setAppointments] = useState([]);
@@ -161,20 +163,45 @@ export default function Appointments() {
     setPage(0);
   };
 
-  const isFollowUp = visitType === "Follow-up";
-  const registrationFee = isFollowUp
-    ? 0
-    : Number(
-        configs.find((c) => c.configKey === "REGISTRATION_FEE")?.configValue ||
-          0,
-      );
+  const registrationFeeConfig = Number(
+    configs.find((c) => c.configKey === "REGISTRATION_FEE")?.configValue || 0,
+  );
+  const consultationFeeConfig = Number(
+    configs.find((c) => c.configKey === "CONSULTATION_FEE")?.configValue || 0,
+  );
 
-  const consultationFee = isFollowUp
+  const getLastVisitDate = (patientId) => {
+    if (!patientId) return null;
+
+    const patientAppointments = appointments
+      .filter(
+        (appointment) => String(appointment.patientId) === String(patientId),
+      )
+      .filter((appointment) => appointment.date)
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    return patientAppointments[0]?.date || null;
+  };
+
+  const isPreFollowUp = visitType === "PRE Follow-up";
+  const isFollowUp = visitType === "Follow-up";
+  const lastVisitDate = getLastVisitDate(selectedPatientId);
+  const currentVisitDate = date ? new Date(date) : new Date();
+  const hasValidVisitDate =
+    lastVisitDate && !Number.isNaN(new Date(lastVisitDate).getTime());
+  const isFollowUpWithin15Days =
+    hasValidVisitDate &&
+    !Number.isNaN(currentVisitDate.getTime()) &&
+    currentVisitDate >= new Date(lastVisitDate) &&
+    (currentVisitDate - new Date(lastVisitDate)) / (1000 * 60 * 60 * 24) <= 15;
+
+  const registrationFee =
+    isPreFollowUp || isFollowUp ? 0 : registrationFeeConfig;
+  const consultationFee = isPreFollowUp
     ? 0
-    : Number(
-        configs.find((c) => c.configKey === "CONSULTATION_FEE")?.configValue ||
-          0,
-      );
+    : isFollowUp
+      ? 100
+      : consultationFeeConfig;
 
   const total = registrationFee + consultationFee;
   const splitPaymentTotal = Object.values(splitPayment).reduce(
@@ -257,6 +284,9 @@ export default function Appointments() {
       patientId: Number(selectedPatientId),
       visitType,
       paymentMode,
+      registrationFee,
+      consultationFee,
+      totalAmount: total,
       cashAmount:
         paymentMode === "SPLIT" ? Number(splitPayment.cashAmount || 0) : 0,
       upiAmount:
@@ -690,6 +720,7 @@ export default function Appointments() {
       </Box>
 
       {/* Small Payment Summary Tiles at the top */}
+      <Permission permission="APPOINTMENT_VIEW">
       <Collapse in={showSummary}>
         <Box sx={{ display: "flex", gap: 2, mb: 3, flexWrap: "wrap" }}>
           {/* Card 1 */}
@@ -765,7 +796,7 @@ export default function Appointments() {
           </Paper>
         </Box>
       </Collapse>
-
+</Permission>
       {/* ================= FORM ================= */}
 
       <Paper
@@ -837,6 +868,7 @@ export default function Appointments() {
               >
                 <MenuItem value="New Patient">New Patient</MenuItem>
                 <MenuItem value="Follow-up">Follow-up</MenuItem>
+                <MenuItem value="PRE Follow-up">PRE Follow-up</MenuItem>
               </Select>
             </FormControl>
           </Grid>
@@ -989,7 +1021,7 @@ export default function Appointments() {
                   Consultation Fee
                 </Typography>
                 <Typography sx={{ fontWeight: "700", fontSize: "0.85rem" }}>
-                  ₹{consultationFee.toFixed(2)}
+                  {isPreFollowUp ? "—" : `₹${consultationFee.toFixed(2)}`}
                 </Typography>
               </Box>
               <Divider sx={{ my: 1, borderColor: "rgba(0,0,0,0.06)" }} />
@@ -1016,7 +1048,7 @@ export default function Appointments() {
                     fontSize: "1.05rem",
                   }}
                 >
-                  ₹{total.toFixed(2)}
+                  {isPreFollowUp ? "—" : `₹${total.toFixed(2)}`}
                 </Typography>
               </Box>
             </Box>
@@ -1677,22 +1709,24 @@ export default function Appointments() {
                             alignItems: "center",
                           }}
                         >
-                          <Tooltip title="Edit Appointment">
-                            <IconButton
-                              size="small"
-                              onClick={() => handleEditClick(app)}
-                              sx={{
-                                backgroundColor: "#0ea5e9",
-                                color: "white",
-                                p: 0.5,
-                                "&:hover": {
-                                  backgroundColor: "#0284c7",
-                                },
-                              }}
-                            >
-                              <EditIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                          <Permission permission="APPOINTMENT_EDIT">
+                            <Tooltip title="Edit Appointment">
+                              <IconButton
+                                size="small"
+                                onClick={() => handleEditClick(app)}
+                                sx={{
+                                  backgroundColor: "#0ea5e9",
+                                  color: "white",
+                                  p: 0.5,
+                                  "&:hover": {
+                                    backgroundColor: "#0284c7",
+                                  },
+                                }}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Permission>
 
                           <Tooltip title="Print Token">
                             <IconButton
@@ -1725,23 +1759,24 @@ export default function Appointments() {
                               <PrintIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-
-                          <Tooltip title="Delete Appointment">
-                            <IconButton
-                              color="error"
-                              size="small"
-                              onClick={() => handleDelete(app.id)}
-                              sx={{
-                                backgroundColor: "#fef2f2",
-                                p: 0.5,
-                                "&:hover": {
-                                  backgroundColor: "#fee2e2",
-                                },
-                              }}
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                          <Permission permission="APPOINTMENT_DELETE">
+                            <Tooltip title="Delete Appointment">
+                              <IconButton
+                                color="error"
+                                size="small"
+                                onClick={() => handleDelete(app.id)}
+                                sx={{
+                                  backgroundColor: "#fef2f2",
+                                  p: 0.5,
+                                  "&:hover": {
+                                    backgroundColor: "#fee2e2",
+                                  },
+                                }}
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Permission>
                         </Box>
                       </TableCell>
                     </TableRow>
