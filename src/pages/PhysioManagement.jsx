@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 
 import {
   Box,
@@ -111,7 +112,7 @@ export default function PhysioManagement() {
 
       console.log("PATIENT API RESPONSE:", res.data);
 
-      setPatients(res.data);
+      setPatients(sortNewestFirst(res.data));
     } catch (err) {
       console.error("PATIENT API ERROR:", err);
     }
@@ -144,7 +145,9 @@ export default function PhysioManagement() {
   const loadSessions = async () => {
     try {
       const res = await api.get(API);
-      setSessions(res.data);
+      setSessions(
+        sortNewestFirst(res.data, ["sessionDate", "createdDate", "createdAt"]),
+      );
     } catch (err) {
       console.error(err);
       setError("Failed to load sessions");

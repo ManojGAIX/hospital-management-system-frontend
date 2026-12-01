@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { toast } from "react-toastify";
 import {
   Box,
   Typography,
@@ -45,12 +46,12 @@ export default function SystemSettings() {
 
   // --- ADD NEW ENTRY ---
   const handleAdd = async () => {
-    if (!newKey) return alert("Key name is required");
+    if (!newKey) return toast.warning("Key name is required");
     const formattedKey = newKey.toUpperCase().replace(/\s+/g, "_");
     const exists = configs.some((c) => c.configKey === formattedKey);
 
     if (exists) {
-      alert("Configuration already exists");
+      toast.warning("Configuration already exists");
       return;
     }
     const payload = {
@@ -64,9 +65,9 @@ export default function SystemSettings() {
       setNewKey("");
       setNewValue("");
       fetchConfigs();
-      alert("Saved successfully!");
+      toast.success("Saved successfully!");
     } catch (err) {
-      alert("Error adding key");
+      toast.error("Error adding key");
     }
   };
 
@@ -74,9 +75,9 @@ export default function SystemSettings() {
   const handleSave = async (config) => {
     try {
       await api.post("/api/configs/save", config);
-      alert("Updated successfully!");
+      toast.success("Updated successfully!");
     } catch (err) {
-      alert("Update failed");
+      toast.error("Update failed");
     }
   };
 
@@ -87,7 +88,7 @@ export default function SystemSettings() {
       await api.delete(`/api/configs/${key}`);
       fetchConfigs();
     } catch (err) {
-      alert("Delete failed. Check if Delete endpoint exists.");
+      toast.error("Delete failed. Check if Delete endpoint exists.");
     }
   };
 
@@ -132,19 +133,29 @@ export default function SystemSettings() {
   };
 
   return (
-    <Box sx={{ p: 1, backgroundColor: "#f8fafc", minHeight: "100vh" }}>
-      {/* --- PAGE HEADER --- */}
-
+    <Box
+      sx={{
+        p: { xs: 1.5, sm: 2.5 },
+        backgroundColor: (theme) =>
+          theme.palette.mode === "dark" ? "transparent" : "#f8fafc",
+        minHeight: "100vh",
+      }}
+    >
       {/* --- ADD NEW KEY SECTION --- */}
       <Paper
         elevation={0}
         sx={{
-          p: 3,
-          mb: 4,
-          borderRadius: 4,
-          border: "1px solid #e2e8f0",
-          backgroundColor: "#ffffff",
-          boxShadow: "0 1px 3px 0 rgba(0, 0, 0, 0.05)",
+          p: { xs: 2, sm: 3 },
+          mb: 3,
+          borderRadius: "16px",
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
+          boxShadow: (theme) =>
+            theme.palette.mode === "dark"
+              ? "0 8px 24px rgba(0,0,0,0.3)"
+              : "0 4px 16px rgba(15,23,42,0.04)",
+          "& .MuiOutlinedInput-root": { borderRadius: "12px" },
         }}
       >
         <Typography
@@ -152,7 +163,7 @@ export default function SystemSettings() {
           sx={{
             mb: 2,
             fontWeight: 700,
-            color: "#1e3a8a",
+            color: "primary.main",
             textTransform: "uppercase",
             letterSpacing: "0.5px",
           }}
@@ -160,7 +171,7 @@ export default function SystemSettings() {
           Create Operational Service Parameter
         </Typography>
         <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} sm={5}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <TextField
               fullWidth
               label="Service Name (e.g. BED_ICU, LAB_GLUCOSE)"
@@ -169,10 +180,9 @@ export default function SystemSettings() {
               value={newKey}
               onChange={(e) => setNewKey(e.target.value)}
               placeholder="e.g. BED_ICU"
-              sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
             />
           </Grid>
-          <Grid item xs={12} sm={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               fullWidth
               label="Base Tariff Amount"
@@ -181,15 +191,16 @@ export default function SystemSettings() {
               size="small"
               value={newValue}
               onChange={(e) => setNewValue(e.target.value)}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">₹</InputAdornment>
-                ),
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">₹</InputAdornment>
+                  ),
+                },
               }}
-              sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
             />
           </Grid>
-          <Grid item xs={12} sm={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               select
               fullWidth
@@ -205,37 +216,25 @@ export default function SystemSettings() {
               <MenuItem value="PHYSIO">PHYSIO</MenuItem>
             </TextField>
           </Grid>
-          <Grid item xs={12} sm={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 2 }}>
             <Button
               fullWidth
               variant="contained"
               startIcon={<AddIcon fontSize="small" />}
               onClick={handleAdd}
               sx={{
-                height: 44,
-
+                height: 40,
                 borderRadius: "12px",
                 textTransform: "none",
-
+                whiteSpace: "nowrap",
                 fontSize: "0.9rem",
                 fontWeight: 700,
-
                 background: "linear-gradient(135deg, #10B981, #059669)",
-
-                boxShadow: "0 8px 20px rgba(16,185,129,0.25)",
-
-                transition: "all 0.3s ease",
-
+                boxShadow: "0 6px 16px rgba(16,185,129,0.22)",
+                transition: "all 0.25s ease",
                 "&:hover": {
                   background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
-
-                  transform: "translateY(-2px)",
-
-                  boxShadow: "0 12px 28px rgba(30,64,175,0.30)",
-                },
-
-                "&:active": {
-                  transform: "scale(0.98)",
+                  boxShadow: "0 8px 20px rgba(30,64,175,0.28)",
                 },
               }}
             >
@@ -251,14 +250,14 @@ export default function SystemSettings() {
         sx={{
           p: 1,
           mb: 3,
-          borderRadius: "18px",
-
-          background: "rgba(255,255,255,0.75)",
-          backdropFilter: "blur(12px)",
-
-          border: "1px solid rgba(255,255,255,0.4)",
-
-          boxShadow: "0 8px 24px rgba(15,23,42,0.08)",
+          borderRadius: "16px",
+          bgcolor: "background.paper",
+          border: "1px solid",
+          borderColor: "divider",
+          boxShadow: (theme) =>
+            theme.palette.mode === "dark"
+              ? "0 8px 24px rgba(0,0,0,0.3)"
+              : "0 6px 20px rgba(15,23,42,0.05)",
         }}
       >
         <Tabs
@@ -266,14 +265,15 @@ export default function SystemSettings() {
           onChange={(e, v) => setActiveTab(v)}
           variant="scrollable"
           scrollButtons="auto"
-          TabIndicatorProps={{
-            style: {
-              display: "none",
+          slotProps={{
+            indicator: {
+              style: {
+                display: "none",
+              },
             },
           }}
           sx={{
-            minHeight: 52,
-
+            minHeight: 48,
             "& .MuiTabs-flexContainer": {
               gap: 1,
             },
@@ -285,35 +285,26 @@ export default function SystemSettings() {
             { label: "LAB", count: categorizedData.LAB?.length || 0 },
             { label: "BILLING", count: categorizedData.BILLING?.length || 0 },
             { label: "PHYSIO", count: categorizedData.PHYSIO?.length || 0 },
-          ].map((tab, index) => (
+          ].map((tab) => (
             <Tab
               key={tab.label}
               label={`${tab.label} (${tab.count})`}
               sx={{
-                minHeight: 46,
-
-                borderRadius: "14px",
-
+                minHeight: 42,
+                borderRadius: "12px",
                 textTransform: "none",
-
                 fontWeight: 700,
                 fontSize: "0.9rem",
-
-                color: "#475569",
-
-                transition: "all 0.3s ease",
-
+                color: "text.secondary",
+                transition: "all 0.2s ease",
                 "&:hover": {
-                  backgroundColor: "#E0F2FE",
-                  color: "#1E40AF",
+                  backgroundColor: "action.hover",
+                  color: "primary.main",
                 },
-
                 "&.Mui-selected": {
                   color: "#fff",
-
                   background: "linear-gradient(135deg,#1E40AF,#06B6D4)",
-
-                  boxShadow: "0 8px 20px rgba(30,64,175,0.25)",
+                  boxShadow: "0 6px 16px rgba(30,64,175,0.22)",
                 },
               }}
             />
@@ -324,11 +315,11 @@ export default function SystemSettings() {
       {/* --- CONFIGURATIONS ACTIVE CARDS GRID LIST --- */}
       <Grid container spacing={2.5}>
         {visibleConfigs.length === 0 ? (
-          <Grid item xs={12}>
+          <Grid size={{ xs: 12 }}>
             <Box sx={{ py: 6, textAlign: "center" }}>
               <Typography
                 variant="body1"
-                sx={{ color: "#64748b", fontWeight: 600 }}
+                sx={{ color: "text.secondary", fontWeight: 600 }}
               >
                 No active configuration keys mapped under this category tab.
               </Typography>
@@ -336,17 +327,19 @@ export default function SystemSettings() {
           </Grid>
         ) : (
           visibleConfigs.map((item) => (
-            <Grid item xs={12} md={6} key={item.configKey}>
+            <Grid size={{ xs: 12, md: 6 }} key={item.configKey}>
               <Card
                 elevation={0}
                 sx={{
-                  borderRadius: 3,
-                  border: "1px solid #e2e8f0",
-                  backgroundColor: "#ffffff",
-                  transition: "0.2s",
+                  borderRadius: "14px",
+                  border: "1px solid",
+                  borderColor: "divider",
+                  bgcolor: "background.paper",
+                  transition: "all 0.2s ease",
+                  "& .MuiOutlinedInput-root": { borderRadius: "10px" },
                   "&:hover": {
-                    borderColor: "#cbd5e1",
-                    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.03)",
+                    borderColor: "primary.main",
+                    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.05)",
                   },
                 }}
               >
@@ -376,7 +369,6 @@ export default function SystemSettings() {
                                 : item.category === "LAB"
                                   ? "#fef3c7"
                                   : "#ede9fe",
-
                           color:
                             item.category === "OPD"
                               ? "#1e40af"
@@ -395,7 +387,7 @@ export default function SystemSettings() {
                       variant="caption"
                       display="block"
                       sx={{
-                        color: "#64748b",
+                        color: "text.primary",
                         fontWeight: 800,
                         textTransform: "uppercase",
                         letterSpacing: "0.5px",
@@ -408,9 +400,9 @@ export default function SystemSettings() {
                     <Typography
                       variant="caption"
                       sx={{
-                        color: "#94a3b8",
+                        color: "text.secondary",
                         display: "block",
-                        fontSize: "10px",
+                        fontSize: "11px",
                         mb: 1,
                         fontWeight: 600,
                       }}
@@ -437,7 +429,7 @@ export default function SystemSettings() {
                   </Box>
                   <Stack
                     direction="row"
-                    spacing={0.5}
+                    spacing={0.75}
                     sx={{ alignSelf: "flex-end", mb: 0.25 }}
                   >
                     <IconButton
@@ -445,11 +437,14 @@ export default function SystemSettings() {
                       onClick={() => handleSave(item)}
                       title="Save Changes"
                       sx={{
-                        color: "#1e3a8a",
-                        backgroundColor: "#f0f4ff",
-                        borderRadius: 2,
-                        p: 0.75,
-                        "&:hover": { backgroundColor: "#dbeafe" },
+                        color: "primary.main",
+                        bgcolor: "action.hover",
+                        borderRadius: "10px",
+                        p: 0.9,
+                        "&:hover": {
+                          bgcolor: "primary.main",
+                          color: "#fff",
+                        },
                       }}
                     >
                       <SaveIcon fontSize="small" />
@@ -459,11 +454,14 @@ export default function SystemSettings() {
                       onClick={() => handleDelete(item.configKey)}
                       title="Remove Row"
                       sx={{
-                        color: "#ef4444",
-                        backgroundColor: "#fef2f2",
-                        borderRadius: 2,
-                        p: 0.75,
-                        "&:hover": { backgroundColor: "#fee2e2" },
+                        color: "error.main",
+                        bgcolor: "action.hover",
+                        borderRadius: "10px",
+                        p: 0.9,
+                        "&:hover": {
+                          bgcolor: "error.main",
+                          color: "#fff",
+                        },
                       }}
                     >
                       <DeleteIcon fontSize="small" />

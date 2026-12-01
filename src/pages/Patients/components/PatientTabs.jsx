@@ -10,8 +10,9 @@ export default function PatientTabs({ value, onChange }) {
       sx={{
         px: 2,
         pt: 2,
-        borderBottom: "1px solid #E5E7EB",
-        backgroundColor: "#fff",
+        borderBottom: 1,
+        borderColor: "divider",
+        backgroundColor: "background.paper",
       }}
     >
       <Tabs
@@ -26,7 +27,8 @@ export default function PatientTabs({ value, onChange }) {
           "& .MuiTabs-indicator": {
             height: 4,
             borderRadius: "4px 4px 0 0",
-            backgroundColor: "#1E40AF",
+            backgroundColor: (theme) =>
+              theme.palette.mode === "dark" ? "#60a5fa" : "#1E40AF",
           },
 
           "& .MuiTab-root": {
@@ -34,12 +36,13 @@ export default function PatientTabs({ value, onChange }) {
             textTransform: "none",
             fontWeight: 600,
             fontSize: "0.95rem",
-            color: "#64748B",
+            color: "text.secondary",
             transition: "all .25s ease",
           },
 
           "& .Mui-selected": {
-            color: "#1E40AF",
+            color: (theme) =>
+              theme.palette.mode === "dark" ? "#93c5fd" : "#1E40AF",
             fontWeight: 700,
           },
         }}

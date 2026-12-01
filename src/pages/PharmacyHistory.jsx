@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
+import FilterBar from "../components/FilterBar";
 
 import {
   Box,
@@ -17,6 +19,17 @@ import {
   Chip,
   Tabs,
   Tab,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Stack,
+  Tooltip,
+  Divider,
+  CircularProgress,
+  Select,
+  MenuItem,
+  InputAdornment,
 } from "@mui/material";
 
 import LocalPharmacyIcon from "@mui/icons-material/LocalPharmacy";
@@ -26,6 +39,9 @@ import TodayIcon from "@mui/icons-material/Today";
 
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import PrintIcon from "@mui/icons-material/Print";
+import SearchIcon from "@mui/icons-material/Search";
+import RefreshIcon from "@mui/icons-material/Refresh";
 import IconButton from "@mui/material/IconButton";
 
 <IconButton
@@ -36,6 +52,7 @@ import IconButton from "@mui/material/IconButton";
   <PictureAsPdfIcon fontSize="large" />
 </IconButton>;
 
+import { toast } from "react-toastify";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import hospitalLogo from "/logo.png";
@@ -47,6 +64,9 @@ export default function PharmacyHistory() {
 
   const [sales, setSales] = useState([]);
   const [search, setSearch] = useState("");
+  const [invoiceStartDate, setInvoiceStartDate] = useState("");
+  const [invoiceEndDate, setInvoiceEndDate] = useState("");
+  const [invoicePaymentMode, setInvoicePaymentMode] = useState("ALL");
 
   const [page, setPage] = React.useState(0);
   const [rowsPerPage, setRowsPerPage] = React.useState(5); // Default to 5 rows
@@ -59,6 +79,10 @@ export default function PharmacyHistory() {
 
   const [reportPage, setReportPage] = useState(0);
   const [reportRowsPerPage, setReportRowsPerPage] = useState(10);
+
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewBill, setPreviewBill] = useState(null);
 
   const handleChangePage = (event, newPage) => {
     setPage(newPage);
@@ -87,7 +111,9 @@ export default function PharmacyHistory() {
     try {
       const res = await api.get("api/pharmacy/history");
 
-      setSales(res.data);
+      setSales(
+        sortNewestFirst(res.data, ["saleDate", "createdDate", "createdAt"]),
+      );
     } catch (err) {
       console.error(err);
     }
@@ -102,12 +128,28 @@ export default function PharmacyHistory() {
     }
   };
 
-  const filtered = sales.filter(
-    (s) =>
+  const filtered = sales.filter((s) => {
+    const matchesSearch =
       (s.invoiceNumber || "").toLowerCase().includes(search.toLowerCase()) ||
       (s.patientName || "").toLowerCase().includes(search.toLowerCase()) ||
-      (s.mobile || "").includes(search),
-  );
+      (s.mobile || "").includes(search);
+
+    const saleTime = s.saleDate ? new Date(s.saleDate).getTime() : null;
+    const matchesStartDate =
+      !invoiceStartDate ||
+      (saleTime !== null &&
+        saleTime >= new Date(`${invoiceStartDate}T00:00:00`).getTime());
+    const matchesEndDate =
+      !invoiceEndDate ||
+      (saleTime !== null &&
+        saleTime <= new Date(`${invoiceEndDate}T23:59:59`).getTime());
+
+    const matchesPayMode =
+      invoicePaymentMode === "ALL" ||
+      (s.paymentMode || "").toUpperCase() === invoicePaymentMode;
+
+    return matchesSearch && matchesStartDate && matchesEndDate && matchesPayMode;
+  });
 
   const filteredReport = reportData.filter((item) => {
     const matchesSearch =
@@ -221,6 +263,25 @@ export default function PharmacyHistory() {
     window.open(`/pharmacy-bill/${id}`, "_blank");
   };
 
+  const handlePreview = async (saleId) => {
+    setPreviewOpen(true);
+    setPreviewLoading(true);
+    setPreviewBill(null);
+    try {
+      const res = await api.get(`/api/pharmacy/${saleId}`);
+      setPreviewBill({
+        ...res.data.invoice,
+        items: res.data.items || [],
+      });
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to load bill preview");
+      setPreviewOpen(false);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   const handleGeneratePDF = async (saleId) => {
     try {
       const res = await api.get(`/api/pharmacy/${saleId}`);
@@ -233,12 +294,12 @@ export default function PharmacyHistory() {
       generatePDF(billData);
     } catch (err) {
       console.error(err);
-      alert("Failed to load bill details");
+      toast.error("Failed to load bill details");
     }
   };
 
-  const generatePDF = (billData) => {
-    if (!billData) return;
+  const createBillPDF = (billData) => {
+    if (!billData) return null;
 
     const doc = new jsPDF();
 
@@ -408,11 +469,21 @@ export default function PharmacyHistory() {
 
     doc.text("Authorized Signature", 148, signY + 8);
 
-    // ==========================
-    // SAVE
-    // ==========================
+    return doc;
+  };
 
+  const generatePDF = (billData) => {
+    const doc = createBillPDF(billData);
+    if (!doc) return;
     doc.save(`${billData.invoiceNumber || "PharmacyBill"}.pdf`);
+  };
+
+  const handlePrintPreviewPDF = (billData) => {
+    const doc = createBillPDF(billData);
+    if (!doc) return;
+    doc.autoPrint();
+    const blobUrl = doc.output("bloburl");
+    window.open(blobUrl, "_blank");
   };
 
   const paginatedInvoices = filtered.slice(
@@ -666,12 +737,49 @@ export default function PharmacyHistory() {
 
       {tabIndex === 0 && (
         <>
-          <TextField
-            fullWidth
-            placeholder="Search Invoice / Patient / Mobile"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            sx={{ mb: 2 }}
+          <FilterBar
+            fromDate={invoiceStartDate}
+            onFromDateChange={(val) => {
+              setInvoiceStartDate(val);
+              setPage(0);
+            }}
+            toDate={invoiceEndDate}
+            onToDateChange={(val) => {
+              setInvoiceEndDate(val);
+              setPage(0);
+            }}
+            selects={[
+              {
+                label: "PAYMENT MODES",
+                value: invoicePaymentMode,
+                onChange: (val) => {
+                  setInvoicePaymentMode(val);
+                  setPage(0);
+                },
+                options: [
+                  { value: "ALL", label: "All modes" },
+                  { value: "CASH", label: "CASH" },
+                  { value: "UPI", label: "UPI" },
+                  { value: "CARD", label: "CARD" },
+                  { value: "SPLIT", label: "SPLIT" },
+                ],
+              },
+            ]}
+            searchValue={search}
+            onSearchChange={(val) => {
+              setSearch(val);
+              setPage(0);
+            }}
+            searchPlaceholder="Search Invoice / Patient / Mobile"
+            onReset={() => {
+              setSearch("");
+              setInvoiceStartDate("");
+              setInvoiceEndDate("");
+              setInvoicePaymentMode("ALL");
+              setPage(0);
+              loadHistory();
+            }}
+            onSearch={() => setPage(0)}
           />
 
           <TableContainer>
@@ -731,25 +839,45 @@ export default function PharmacyHistory() {
                     <TableCell>{sale.paymentMode}</TableCell>
 
                     <TableCell>
-                      <IconButton
-                        size="small"
-                        onClick={() => handleGeneratePDF(sale.id)}
-                        sx={{
-                          color: "#DC2626",
-                          backgroundColor: "#FEF2F2",
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Tooltip title="Preview Bill">
+                          <IconButton
+                            size="small"
+                            onClick={() => handlePreview(sale.id)}
+                            sx={{
+                              color: "#2563EB",
+                              backgroundColor: "#EFF6FF",
+                              border: "1px solid #BFDBFE",
+                              transition: "all 0.2s ease",
+                              "&:hover": {
+                                backgroundColor: "#DBEAFE",
+                                transform: "scale(1.08)",
+                              },
+                            }}
+                          >
+                            <VisibilityIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
 
-                          border: "1px solid #FECACA",
-
-                          transition: "all 0.2s ease",
-
-                          "&:hover": {
-                            backgroundColor: "#FEE2E2",
-                            transform: "scale(1.08)",
-                          },
-                        }}
-                      >
-                        <PictureAsPdfIcon fontSize="small" />
-                      </IconButton>
+                        <Tooltip title="Download PDF">
+                          <IconButton
+                            size="small"
+                            onClick={() => handleGeneratePDF(sale.id)}
+                            sx={{
+                              color: "#DC2626",
+                              backgroundColor: "#FEF2F2",
+                              border: "1px solid #FECACA",
+                              transition: "all 0.2s ease",
+                              "&:hover": {
+                                backgroundColor: "#FEE2E2",
+                                transform: "scale(1.08)",
+                              },
+                            }}
+                          >
+                            <PictureAsPdfIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -771,66 +899,32 @@ export default function PharmacyHistory() {
 
       {tabIndex === 1 && (
         <Box>
-          {/* Filters */}
-          <Paper
-            elevation={0}
-            sx={{
-              p: 2.5,
-              mb: 3,
-              borderRadius: "16px",
-              border: "1px solid #E2E8F0",
-              background: "#fff",
-              display: "flex",
-              gap: 2.5,
-              flexWrap: "wrap",
-              alignItems: "center",
+          <FilterBar
+            fromDate={reportStartDate}
+            onFromDateChange={(val) => {
+              setReportStartDate(val);
+              setReportPage(0);
             }}
-          >
-            <TextField
-              placeholder="Search Patient / Medicine / Invoice"
-              value={reportSearch}
-              onChange={(e) => setReportSearch(e.target.value)}
-              sx={{
-                flexGrow: 1,
-                minWidth: 280,
-                "& .MuiOutlinedInput-root": { borderRadius: "12px" },
-              }}
-            />
-            <TextField
-              type="date"
-              label="Start Date"
-              InputLabelProps={{ shrink: true }}
-              value={reportStartDate}
-              onChange={(e) => setReportStartDate(e.target.value)}
-              sx={{ "& .MuiOutlinedInput-root": { borderRadius: "12px" } }}
-            />
-            <TextField
-              type="date"
-              label="End Date"
-              InputLabelProps={{ shrink: true }}
-              value={reportEndDate}
-              onChange={(e) => setReportEndDate(e.target.value)}
-              sx={{ "& .MuiOutlinedInput-root": { borderRadius: "12px" } }}
-            />
-            <Button
-              variant="outlined"
-              onClick={() => {
-                setReportSearch("");
-                setReportStartDate("");
-                setReportEndDate("");
-              }}
-              sx={{
-                borderRadius: "12px",
-                textTransform: "none",
-                fontWeight: 700,
-                borderColor: "#CBD5E1",
-                color: "#475569",
-                "&:hover": { borderColor: "#94A3B8", background: "#F8FAFC" },
-              }}
-            >
-              Reset Filters
-            </Button>
-          </Paper>
+            toDate={reportEndDate}
+            onToDateChange={(val) => {
+              setReportEndDate(val);
+              setReportPage(0);
+            }}
+            searchValue={reportSearch}
+            onSearchChange={(val) => {
+              setReportSearch(val);
+              setReportPage(0);
+            }}
+            searchPlaceholder="Search Patient / Medicine / Invoice"
+            onReset={() => {
+              setReportSearch("");
+              setReportStartDate("");
+              setReportEndDate("");
+              setReportPage(0);
+              loadReport();
+            }}
+            onSearch={() => setReportPage(0)}
+          />
 
           {/* Table */}
           <TableContainer
@@ -840,7 +934,7 @@ export default function PharmacyHistory() {
           >
             <Table size="small">
               <TableHead
-                sx={{ background: "linear-gradient(90deg, #0F172A, #1E293B)" }}
+                sx={{ background: "linear-gradient(90deg,#1E40AF,#3B82F6)" }}
               >
                 <TableRow>
                   <TableCell sx={{ color: "#fff", fontWeight: "bold" }}>
@@ -948,6 +1042,293 @@ export default function PharmacyHistory() {
           />
         </Box>
       )}
+
+      {/* INVOICE PREVIEW DIALOG */}
+      <Dialog
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        fullWidth
+        maxWidth="md"
+        PaperProps={{
+          sx: {
+            borderRadius: "18px",
+            overflow: "hidden",
+          },
+        }}
+      >
+        <DialogTitle
+          sx={{
+            px: 3,
+            py: 2.25,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 1.5,
+            flexWrap: "wrap",
+            fontWeight: 700,
+          }}
+        >
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+            <Box
+              sx={{
+                width: 38,
+                height: 38,
+                borderRadius: "10px",
+                display: "grid",
+                placeItems: "center",
+                bgcolor: "#eff6ff",
+                color: "#1d4ed8",
+              }}
+            >
+              <ReceiptLongIcon fontSize="small" />
+            </Box>
+            <Box>
+              <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+                Pharmacy Bill Preview
+              </Typography>
+              {previewBill?.invoiceNumber && (
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                  {previewBill.invoiceNumber}
+                </Typography>
+              )}
+            </Box>
+          </Box>
+          {previewBill?.paymentMode && (
+            <Chip
+              label={previewBill.paymentMode}
+              size="small"
+              color="primary"
+              variant="outlined"
+              sx={{ fontWeight: 700, borderRadius: "8px" }}
+            />
+          )}
+        </DialogTitle>
+        <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
+          {previewLoading ? (
+            <Box sx={{ display: "flex", justifyContent: "center", py: 5 }}>
+              <CircularProgress />
+            </Box>
+          ) : previewBill ? (
+            <Stack spacing={2.25}>
+              {/* Patient & Invoice Metadata Card */}
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 2,
+                  borderRadius: "14px",
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "repeat(2, minmax(0, 1fr))",
+                    sm: "repeat(4, minmax(0, 1fr))",
+                  },
+                  gap: 2,
+                }}
+              >
+                <Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                  >
+                    PATIENT
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700, mt: 0.35 }}>
+                    {previewBill.patientName || "-"}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                  >
+                    MOBILE
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.35 }}>
+                    {previewBill.mobile || "-"}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                  >
+                    DATE
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.35 }}>
+                    {previewBill.saleDate
+                      ? new Date(previewBill.saleDate).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        })
+                      : "-"}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                  >
+                    PAYMENT MODE
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700, mt: 0.35 }}>
+                    {previewBill.paymentMode || "-"}
+                  </Typography>
+                </Box>
+              </Paper>
+
+              {/* Medicines Table Card */}
+              <TableContainer
+                component={Paper}
+                variant="outlined"
+                sx={{ borderRadius: "14px", overflow: "hidden" }}
+              >
+                <Table size="small">
+                  <TableHead>
+                    <TableRow sx={{ bgcolor: "#1e40af" }}>
+                      <TableCell sx={{ color: "#fff", fontWeight: 700, width: 48 }}>
+                        #
+                      </TableCell>
+                      <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
+                        Medicine
+                      </TableCell>
+                      <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
+                        Batch
+                      </TableCell>
+                      <TableCell align="right" sx={{ color: "#fff", fontWeight: 700 }}>
+                        Qty
+                      </TableCell>
+                      <TableCell align="right" sx={{ color: "#fff", fontWeight: 700 }}>
+                        Rate
+                      </TableCell>
+                      <TableCell align="right" sx={{ color: "#fff", fontWeight: 700 }}>
+                        Amount
+                      </TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {(previewBill.items || []).length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
+                          No items found.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      (previewBill.items || []).map((item, idx) => (
+                        <TableRow key={item.id || idx} hover>
+                          <TableCell>{idx + 1}</TableCell>
+                          <TableCell sx={{ fontWeight: 600 }}>
+                            {getMedicineLabel(item)}
+                          </TableCell>
+                          <TableCell>{item.batchNumber || "-"}</TableCell>
+                          <TableCell align="right">{item.quantity}</TableCell>
+                          <TableCell align="right">
+                            ₹{Number(item.unitPrice || 0).toFixed(2)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 700 }}>
+                            ₹{Number(item.subtotal || 0).toFixed(2)}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+
+              {/* Totals Summary Card */}
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 2,
+                  borderRadius: "14px",
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "repeat(2, minmax(0, 1fr))",
+                    sm: "repeat(4, minmax(0, 1fr))",
+                  },
+                  gap: 2,
+                  alignItems: "center",
+                }}
+              >
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    Subtotal
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    ₹{Number(previewBill.subtotal || 0).toFixed(2)}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    GST
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    ₹{Number(previewBill.gstAmount || 0).toFixed(2)}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    Discount
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    ₹{Number(previewBill.discount || 0).toFixed(2)}
+                  </Typography>
+                </Box>
+                <Box sx={{ textAlign: { xs: "left", sm: "right" } }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    Total Amount
+                  </Typography>
+                  <Typography variant="h6" color="primary" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
+                    ₹{Math.round(Number(previewBill.finalAmount || 0)).toLocaleString("en-IN")}
+                  </Typography>
+                </Box>
+              </Paper>
+            </Stack>
+          ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+          <Button
+            onClick={() => setPreviewOpen(false)}
+            sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 600 }}
+          >
+            Close
+          </Button>
+          {previewBill?.id && (
+            <Button
+              variant="outlined"
+              onClick={() => handleView(previewBill.id)}
+              sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 700 }}
+            >
+              Open Full View
+            </Button>
+          )}
+          {previewBill && (
+            <Button
+              variant="outlined"
+              color="primary"
+              startIcon={<PrintIcon />}
+              onClick={() => handlePrintPreviewPDF(previewBill)}
+              sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 700 }}
+            >
+              Print Preview
+            </Button>
+          )}
+          {previewBill && (
+            <Button
+              variant="contained"
+              color="error"
+              startIcon={<PictureAsPdfIcon />}
+              onClick={() => generatePDF(previewBill)}
+              sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 700 }}
+            >
+              Download PDF
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

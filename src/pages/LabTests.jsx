@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   Typography,
   TextField,
@@ -45,6 +47,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
 import Permission from "../components/Permission";
+import FilterBar from "../components/FilterBar";
 
 export default function LabTests() {
   const [patients, setPatients] = useState([]);
@@ -63,6 +66,9 @@ export default function LabTests() {
     new Date().toISOString().split("T")[0],
   );
   const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [paymentModeFilter, setPaymentModeFilter] = useState("ALL");
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
 
@@ -88,7 +94,7 @@ export default function LabTests() {
   const loadPatients = async () => {
     try {
       const res = await getPatients();
-      setPatients(res.data.data || []);
+      setPatients(sortNewestFirst(res.data.data || []));
     } catch (err) {
       console.error(err);
     }
@@ -158,7 +164,7 @@ export default function LabTests() {
     }
 
     if (!patientId || !testName || !testDate || !finalPatientName) {
-      alert("Please fill all fields, including Patient selection.");
+      toast.warning("Please fill all fields, including Patient selection.");
       return;
     }
 
@@ -170,7 +176,7 @@ export default function LabTests() {
       paymentMode === "SPLIT" &&
       Math.abs(splitPaymentTotal - Number(amount || 0)) > 0.01
     ) {
-      alert("Split payment total must equal the lab test amount.");
+      toast.warning("Split payment total must equal the lab test amount.");
       return;
     }
     const payload = {
@@ -194,12 +200,14 @@ export default function LabTests() {
 
     try {
       await createLabTest(payload);
-      alert("Lab test record added successfully!");
+      toast.success("Lab test record added successfully!");
       resetForm();
       loadTests();
     } catch (err) {
       console.error(err);
-      alert("Error saving record: " + (err.response?.data || err.message));
+      toast.error(
+        "Error saving record: " + (err.response?.data || err.message),
+      );
     }
   };
 
@@ -441,11 +449,25 @@ export default function LabTests() {
     const pName = t.patientName?.toLowerCase() || "";
     const prn = `prn${String(t.patientId).padStart(4, "0")}`;
     const tName = t.testName?.toLowerCase() || "";
-    return (
-      pName.includes(search.toLowerCase()) ||
-      prn.includes(search.toLowerCase()) ||
-      tName.includes(search.toLowerCase())
-    );
+    const q = search.toLowerCase();
+    const matchesSearch =
+      !q || pName.includes(q) || prn.includes(q) || tName.includes(q);
+
+    const testTime = t.testDate ? new Date(t.testDate).getTime() : null;
+    const matchesFrom =
+      !fromDate ||
+      (testTime !== null &&
+        testTime >= new Date(`${fromDate}T00:00:00`).getTime());
+    const matchesTo =
+      !toDate ||
+      (testTime !== null &&
+        testTime <= new Date(`${toDate}T23:59:59`).getTime());
+
+    const matchesPayMode =
+      paymentModeFilter === "ALL" ||
+      (t.paymentMode || "").toUpperCase() === paymentModeFilter;
+
+    return matchesSearch && matchesFrom && matchesTo && matchesPayMode;
   });
 
   // Calculate today's totals
@@ -555,17 +577,14 @@ export default function LabTests() {
 
       {/* PERFECTLY ALIGNED FORM GRID */}
       <Paper
+        elevation={0}
         sx={{
-          p: 3,
-          borderRadius: 4,
-
-          background: "rgba(255,255,255,0.75)",
-
-          backdropFilter: "blur(12px)",
-
-          border: "1px solid rgba(255,255,255,0.4)",
-
-          boxShadow: "0 8px 32px rgba(15,23,42,0.08)",
+          p: { xs: 2, md: 3 },
+          borderRadius: "16px",
+          background: "#ffffff",
+          border: "1px solid #dbe4ee",
+          boxShadow: "0 8px 24px rgba(15,23,42,0.05)",
+          "& .MuiOutlinedInput-root": { borderRadius: "10px" },
         }}
       >
         <Box
@@ -1099,60 +1118,116 @@ export default function LabTests() {
                 </Box>
               </Box>
             )}
+
+            <Button
+              variant="contained"
+              onClick={handleSubmit}
+              startIcon={<AddCircleIcon />}
+              sx={{
+                height: 46,
+                px: 3.5,
+                borderRadius: "10px",
+                textTransform: "none",
+                fontSize: "0.95rem",
+                fontWeight: 700,
+                background: "linear-gradient(135deg, #10B981, #059669)",
+                boxShadow: "0 8px 24px rgba(16,185,129,0.25)",
+                transition: "all 0.2s ease",
+                whiteSpace: "nowrap",
+                "&:hover": {
+                  background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
+                  transform: "translateY(-1px)",
+                },
+              }}
+            >
+              Save Record
+            </Button>
           </Box>
         )}
 
-        <Box sx={{ mt: 3, display: "flex", justifyContent: "flex-end" }}>
-          <Button
-            variant="contained"
-            onClick={handleSubmit}
-            startIcon={<AddCircleIcon />}
-            sx={{
-              height: 50,
-              px: 4,
-              borderRadius: "12px",
-              textTransform: "none",
-              fontSize: "0.95rem",
-              fontWeight: 700,
-              background: "linear-gradient(135deg, #10B981, #059669)",
-              boxShadow: "0 8px 24px rgba(16,185,129,0.25)",
-              transition: "all 0.3s ease",
-              "&:hover": {
-                background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
-                transform: "translateY(-2px)",
-                boxShadow: "0 12px 28px rgba(30,64,175,0.35)",
-              },
-              "&:active": {
-                transform: "scale(0.98)",
-              },
-            }}
-          >
-            Save Record
-          </Button>
-        </Box>
+        {!(amount > 0) && (
+          <Box sx={{ mt: 3, display: "flex", justifyContent: "flex-end" }}>
+            <Button
+              variant="contained"
+              onClick={handleSubmit}
+              startIcon={<AddCircleIcon />}
+              sx={{
+                height: 46,
+                px: 3.5,
+                borderRadius: "10px",
+                textTransform: "none",
+                fontSize: "0.95rem",
+                fontWeight: 700,
+                background: "linear-gradient(135deg, #10B981, #059669)",
+                boxShadow: "0 8px 24px rgba(16,185,129,0.25)",
+                transition: "all 0.2s ease",
+                whiteSpace: "nowrap",
+                "&:hover": {
+                  background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
+                  transform: "translateY(-1px)",
+                },
+              }}
+            >
+              Save Record
+            </Button>
+          </Box>
+        )}
       </Paper>
 
       <Divider sx={{ mb: 3 }} />
 
       {/* SEARCH BAR */}
-      <Box sx={{ mb: 2 }}>
-        <TextField
-          fullWidth
-          placeholder="Search by Patient Name or PRN..."
-          variant="outlined"
-          size="small"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(0);
-          }}
-        />
-      </Box>
+      <FilterBar
+        fromDate={fromDate}
+        onFromDateChange={(val) => {
+          setFromDate(val);
+          setPage(0);
+        }}
+        toDate={toDate}
+        onToDateChange={(val) => {
+          setToDate(val);
+          setPage(0);
+        }}
+        selects={[
+          {
+            label: "PAYMENT MODES",
+            value: paymentModeFilter,
+            onChange: (val) => {
+              setPaymentModeFilter(val);
+              setPage(0);
+            },
+            options: [
+              { value: "ALL", label: "All modes" },
+              { value: "CASH", label: "CASH" },
+              { value: "UPI", label: "UPI" },
+              { value: "CARD", label: "CARD" },
+              { value: "SPLIT", label: "SPLIT" },
+              { value: "PAY_LATER", label: "Charge to Visit Bill" },
+            ],
+          },
+        ]}
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(0);
+        }}
+        searchPlaceholder="Search by Patient Name, PRN or Test..."
+        onReset={() => {
+          setSearch("");
+          setFromDate("");
+          setToDate("");
+          setPaymentModeFilter("ALL");
+          setPage(0);
+          loadTests();
+        }}
+        onSearch={() => setPage(0)}
+      />
 
       {/* TABLE DATA GRID */}
       <TableContainer
         component={Paper}
-        sx={{ borderRadius: "12px", border: "1px solid #e0e6ed" }}
+        elevation={0}
+        sx={{ borderRadius: "14px", border: "1px solid #dbe4ee", overflow: "hidden" }}
       >
         <Table size="small">
           <TableHead
@@ -1266,13 +1341,13 @@ export default function LabTests() {
                       <PrintIcon fontSize="small" />
                     </IconButton>
                     <Permission permission="LABTEST_DELETE">
-                    <IconButton
-                      color="error"
-                      size="small"
-                      onClick={() => handleDelete(report.id)}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
+                      <IconButton
+                        color="error"
+                        size="small"
+                        onClick={() => handleDelete(report.id)}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
                     </Permission>
                   </TableCell>
                 </TableRow>

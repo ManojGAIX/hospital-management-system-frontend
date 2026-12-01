@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 
 import {
   Box,
@@ -49,7 +50,7 @@ export default function SupplierMaster() {
 
   const loadSuppliers = async () => {
     const res = await api.get(API);
-    setSuppliers(res.data);
+    setSuppliers(sortNewestFirst(res.data));
   };
 
   const handleChange = (e) => {
@@ -103,6 +104,15 @@ export default function SupplierMaster() {
 
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [search, setSearch] = useState("");
+
+  const filteredSuppliers = suppliers.filter((row) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [row.supplierCode, row.supplierName, row.mobile, row.gstNumber, row.city]
+      .filter(Boolean)
+      .some((val) => String(val).toLowerCase().includes(q));
+  });
 
   const handleChangePage = (event, newPage) => {
     setPage(newPage);
@@ -114,12 +124,27 @@ export default function SupplierMaster() {
   };
 
   return (
-    <Box p={3}>
-      <Paper sx={{ p: 1, borderRadius: 4 }}>
+    <Box sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+      <Paper
+        elevation={0}
+        sx={{
+          p: { xs: 2, sm: 3 },
+          borderRadius: "16px",
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
+          "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+        }}
+      >
+        <Typography variant="h6" fontWeight={700} color="primary.main" mb={2.5}>
+          {editingId ? "Edit Supplier" : "Add New Supplier"}
+        </Typography>
+
         <Grid container spacing={2}>
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               fullWidth
+              size="small"
               label="Supplier Code"
               name="supplierCode"
               value={formData.supplierCode}
@@ -127,9 +152,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               fullWidth
+              size="small"
               label="Supplier Name"
               name="supplierName"
               value={formData.supplierName}
@@ -137,9 +163,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               fullWidth
+              size="small"
               label="Contact Person"
               name="contactPerson"
               value={formData.contactPerson}
@@ -147,9 +174,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               fullWidth
+              size="small"
               label="Mobile"
               name="mobile"
               value={formData.mobile}
@@ -157,9 +185,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <TextField
               fullWidth
+              size="small"
               label="GST Number"
               name="gstNumber"
               value={formData.gstNumber}
@@ -167,9 +196,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <TextField
               fullWidth
+              size="small"
               label="Drug License No"
               name="drugLicenseNo"
               value={formData.drugLicenseNo}
@@ -177,9 +207,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <TextField
               fullWidth
+              size="small"
               label="Email"
               name="email"
               value={formData.email}
@@ -187,9 +218,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12}>
+          <Grid size={{ xs: 12 }}>
             <TextField
               fullWidth
+              size="small"
               label="Address"
               name="address"
               value={formData.address}
@@ -197,9 +229,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <TextField
               fullWidth
+              size="small"
               label="City"
               name="city"
               value={formData.city}
@@ -207,9 +240,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <TextField
               fullWidth
+              size="small"
               label="State"
               name="state"
               value={formData.state}
@@ -217,9 +251,10 @@ export default function SupplierMaster() {
             />
           </Grid>
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <TextField
               fullWidth
+              size="small"
               label="Pincode"
               name="pincode"
               value={formData.pincode}
@@ -228,30 +263,87 @@ export default function SupplierMaster() {
           </Grid>
         </Grid>
 
-        <Button
-          variant="contained"
-          startIcon={editingId ? <EditIcon /> : <AddCircleIcon />}
-          onClick={handleSubmit}
-          sx={{
-            mt: 3,
-            height: 52,
-            minWidth: 220,
-
-            borderRadius: "14px",
-
-            textTransform: "none",
-
-            fontWeight: 700,
-
-            background: "linear-gradient(135deg,#1E40AF,#06B6D4)",
-          }}
-        >
-          {editingId ? "Update Supplier" : "Add Supplier"}
-        </Button>
+        <Box sx={{ mt: 3, display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+          <Button
+            variant="contained"
+            startIcon={editingId ? <EditIcon /> : <AddCircleIcon />}
+            onClick={handleSubmit}
+            sx={{
+              height: 44,
+              px: 3,
+              borderRadius: "12px",
+              textTransform: "none",
+              fontWeight: 700,
+              background: "linear-gradient(135deg,#1E40AF,#06B6D4)",
+            }}
+          >
+            {editingId ? "Update Supplier" : "Add Supplier"}
+          </Button>
+          {editingId && (
+            <Button
+              variant="outlined"
+              onClick={resetForm}
+              sx={{
+                height: 44,
+                px: 2.5,
+                borderRadius: "12px",
+                textTransform: "none",
+                fontWeight: 700,
+              }}
+            >
+              Cancel
+            </Button>
+          )}
+        </Box>
       </Paper>
 
-      <Paper sx={{ mt: 3 }}>
-        <TableContainer>
+      <Paper
+        elevation={0}
+        sx={{
+          mt: 3,
+          p: { xs: 2, sm: 2.5 },
+          borderRadius: "16px",
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
+        }}
+      >
+        <Box
+          sx={{
+            mb: 2,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 2,
+          }}
+        >
+          <Typography variant="h6" fontWeight={700}>
+            Registered Suppliers ({filteredSuppliers.length})
+          </Typography>
+          <TextField
+            size="small"
+            placeholder="Search by code, name, mobile, GST..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(0);
+            }}
+            sx={{
+              width: { xs: "100%", sm: 300 },
+              "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+            }}
+          />
+        </Box>
+
+        <TableContainer
+          sx={{
+            borderRadius: "14px",
+            overflow: "hidden",
+            border: "1px solid",
+            borderColor: "divider",
+          }}
+        >
           <Table>
             <TableHead>
               <TableRow
@@ -266,6 +358,8 @@ export default function SupplierMaster() {
                       sx={{
                         color: "#fff",
                         fontWeight: 700,
+                        whiteSpace: "nowrap",
+                        borderBottom: "none",
                       }}
                     >
                       {h}
@@ -276,10 +370,10 @@ export default function SupplierMaster() {
             </TableHead>
 
             <TableBody>
-              {suppliers
+              {filteredSuppliers
                 .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                 .map((row, index) => (
-                  <TableRow key={row.id}>
+                  <TableRow key={row.id} hover>
                     <TableCell>{page * rowsPerPage + index + 1}</TableCell>
 
                     <TableCell>{row.supplierCode}</TableCell>
@@ -309,7 +403,7 @@ export default function SupplierMaster() {
 
           <TablePagination
             component="div"
-            count={suppliers.length}
+            count={filteredSuppliers.length}
             page={page}
             onPageChange={handleChangePage}
             rowsPerPage={rowsPerPage}

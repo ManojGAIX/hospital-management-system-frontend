@@ -88,7 +88,8 @@ const glassSx = {
   background: "rgba(255,255,255,0.72)",
   backdropFilter: "blur(18px)",
   WebkitBackdropFilter: "blur(18px)",
-  boxShadow: "0 8px 32px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255,255,255,0.9)",
+  boxShadow:
+    "0 8px 32px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255,255,255,0.9)",
 };
 
 const cardSx = {
@@ -115,13 +116,25 @@ const isToday = (value) => {
 
 const getQuantity = (item) =>
   Number(
-    item.quantity ?? item.stock ?? item.availableQuantity ?? item.currentStock ?? 0
+    item.quantity ??
+      item.stock ??
+      item.availableQuantity ??
+      item.currentStock ??
+      0,
   );
-const getExpiry = (item) => item.expiryDate || item.expiry || item.expiry_date || "";
+const getExpiry = (item) =>
+  item.expiryDate || item.expiry || item.expiry_date || "";
 const getName = (item) =>
-  getMedicineLabel(item) || item.name || item.medicineName || "Unnamed medicine";
+  getMedicineLabel(item) ||
+  item.name ||
+  item.medicineName ||
+  "Unnamed medicine";
 const getCategory = (item) =>
-  item.category || item.group || item.type || item.medicineCategory || "General";
+  item.category ||
+  item.group ||
+  item.type ||
+  item.medicineCategory ||
+  "General";
 const getBatch = (item) =>
   item.batchNo || item.batchNumber || item.batch || "N/A";
 const getReorderLevel = (item) =>
@@ -130,6 +143,14 @@ const getSupplier = (item) =>
   item.supplierName || item.supplier || item.manufacturer || "Default Vendor";
 const getRackLocation = (item) =>
   item.rackLocation || item.rack || item.shelf || item.location || "Rack A-01";
+
+const getPrescriptionDate = (rx) =>
+  rx.createdAt ||
+  rx.created_at ||
+  rx.updatedAt ||
+  rx.updated_at ||
+  rx.date ||
+  "";
 
 const getBillDate = (bill) =>
   bill.billDate || bill.createdAt || bill.date || bill.created_at;
@@ -141,10 +162,20 @@ const getItemCount = (bill) =>
   Array.isArray(bill.items)
     ? bill.items.length
     : Array.isArray(bill.billItems)
-    ? bill.billItems.length
-    : bill.itemCount || 1;
+      ? bill.billItems.length
+      : bill.itemCount || 1;
 
-function StatCard({ title, value, detail, icon: Icon, accent, gradient, onClick, to, badge }) {
+function StatCard({
+  title,
+  value,
+  detail,
+  icon: Icon,
+  accent,
+  gradient,
+  onClick,
+  to,
+  badge,
+}) {
   const content = (
     <Paper
       elevation={0}
@@ -162,12 +193,13 @@ function StatCard({ title, value, detail, icon: Icon, accent, gradient, onClick,
         p: 2,
         transition: "transform 0.25s ease, box-shadow 0.25s ease",
         cursor: to || onClick ? "pointer" : "default",
-        "&:hover": to || onClick
-          ? {
-              transform: "translateY(-4px)",
-              boxShadow: `0 18px 42px ${accent}44, 0 6px 16px rgba(0,0,0,0.12)`,
-            }
-          : {},
+        "&:hover":
+          to || onClick
+            ? {
+                transform: "translateY(-4px)",
+                boxShadow: `0 18px 42px ${accent}44, 0 6px 16px rgba(0,0,0,0.12)`,
+              }
+            : {},
         "&::before": {
           content: '""',
           position: "absolute",
@@ -185,8 +217,9 @@ function StatCard({ title, value, detail, icon: Icon, accent, gradient, onClick,
         <Box
           sx={{
             display: "flex",
-            alignItems: "center",
+            alignItems: "flex-start",
             justifyContent: "space-between",
+            gap: 1,
             mb: 1.2,
           }}
         >
@@ -194,18 +227,21 @@ function StatCard({ title, value, detail, icon: Icon, accent, gradient, onClick,
             variant="caption"
             sx={{
               color: "rgba(255,255,255,0.92)",
-              fontWeight: 900,
+              fontWeight: 800,
               textTransform: "uppercase",
-              letterSpacing: 0.8,
-              fontSize: "0.72rem",
+              letterSpacing: 0.6,
+              fontSize: "0.7rem",
+              lineHeight: 1.25,
+              minWidth: 0,
             }}
           >
             {title}
           </Typography>
           <Box
             sx={{
-              width: 38,
-              height: 38,
+              width: 36,
+              height: 36,
+              flexShrink: 0,
               borderRadius: 2.5,
               display: "grid",
               placeItems: "center",
@@ -213,18 +249,26 @@ function StatCard({ title, value, detail, icon: Icon, accent, gradient, onClick,
               boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.3)",
             }}
           >
-            <Icon sx={{ fontSize: 20, color: "#fff" }} />
+            <Icon sx={{ fontSize: 19, color: "#fff" }} />
           </Box>
         </Box>
 
-        <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 0.75,
+          }}
+        >
           <Typography
             variant="h3"
             sx={{
-              fontWeight: 950,
+              fontWeight: 900,
               color: "#fff",
               lineHeight: 1,
-              fontSize: { xs: "1.5rem", sm: "1.85rem", md: "2rem" },
+              fontVariantNumeric: "tabular-nums",
+              fontSize: { xs: "1.5rem", sm: "1.75rem", md: "1.9rem" },
             }}
           >
             {value}
@@ -237,8 +281,9 @@ function StatCard({ title, value, detail, icon: Icon, accent, gradient, onClick,
                 bgcolor: "rgba(255,255,255,0.25)",
                 color: "#fff",
                 fontWeight: 800,
-                fontSize: 11,
+                fontSize: "0.65rem",
                 height: 20,
+                maxWidth: "100%",
               }}
             />
           )}
@@ -263,7 +308,10 @@ function StatCard({ title, value, detail, icon: Icon, accent, gradient, onClick,
 
   if (to) {
     return (
-      <Link to={to} style={{ textDecoration: "none", color: "inherit", display: "block" }}>
+      <Link
+        to={to}
+        style={{ textDecoration: "none", color: "inherit", display: "block" }}
+      >
         {content}
       </Link>
     );
@@ -316,11 +364,11 @@ export default function PharmacyDashboard() {
 
     if (
       [medicineResult, billResult, prescriptionResult].every(
-        (res) => res.status === "rejected"
+        (res) => res.status === "rejected",
       )
     ) {
       setError(
-        "Live pharmacy operational data could not be loaded right now. Please check the server connection."
+        "Live pharmacy operational data could not be loaded right now. Please check the server connection.",
       );
     }
     setLoading(false);
@@ -334,14 +382,13 @@ export default function PharmacyDashboard() {
   const metrics = useMemo(() => {
     const totalMedicines = data.medicines.length;
 
-    const outOfStock = data.medicines.filter(
-      (med) => getQuantity(med) <= 0
-    );
+    const outOfStock = data.medicines.filter((med) => getQuantity(med) <= 0);
 
     const lowStock = data.lowStock.length
       ? data.lowStock
       : data.medicines.filter(
-          (med) => getQuantity(med) > 0 && getQuantity(med) <= getReorderLevel(med)
+          (med) =>
+            getQuantity(med) > 0 && getQuantity(med) <= getReorderLevel(med),
         );
 
     const nearExpiry = data.medicines.filter((med) => {
@@ -351,24 +398,28 @@ export default function PharmacyDashboard() {
     });
 
     const pendingRx = data.prescriptions.filter((rx) =>
-      /pending|new|draft/i.test(String(rx.status || "pending"))
+      /pending|new|draft/i.test(String(rx.status || "pending")),
     );
 
     const dispensedTodayBills = data.bills.filter((bill) =>
-      isToday(getBillDate(bill))
+      isToday(getBillDate(bill)),
     );
 
-    const dispensedTodayRx = data.prescriptions.filter((rx) =>
-      isToday(rx.dispensedAt || rx.updatedAt || rx.created_at) &&
-      /dispensed|completed|fulfilled/i.test(String(rx.status || ""))
+    const dispensedTodayRx = data.prescriptions.filter(
+      (rx) =>
+        isToday(rx.dispensedAt || rx.updatedAt || rx.created_at) &&
+        /dispensed|completed|fulfilled/i.test(String(rx.status || "")),
     );
 
     const totalDispensedToday = Math.max(
       dispensedTodayBills.length,
-      dispensedTodayRx.length
+      dispensedTodayRx.length,
     );
 
-    const activeInStock = totalMedicines - outOfStock.length - lowStock.length;
+    const activeInStock = Math.max(
+      0,
+      totalMedicines - outOfStock.length - lowStock.length,
+    );
 
     const inStockPct = totalMedicines
       ? Math.round((activeInStock / totalMedicines) * 100)
@@ -404,7 +455,7 @@ export default function PharmacyDashboard() {
           getName(m).toLowerCase().includes(q) ||
           getBatch(m).toLowerCase().includes(q) ||
           getCategory(m).toLowerCase().includes(q) ||
-          getRackLocation(m).toLowerCase().includes(q)
+          getRackLocation(m).toLowerCase().includes(q),
       )
       .slice(0, 5);
   }, [data.medicines, globalSearch]);
@@ -444,6 +495,29 @@ export default function PharmacyDashboard() {
       .slice(0, 5);
   }, [data.medicines]);
 
+  const criticalAlerts = useMemo(() => {
+    const lowStockItems = data.medicines.filter(
+      (m) => getQuantity(m) <= getReorderLevel(m),
+    );
+    const expiringSoonItems = data.medicines.filter((m) => {
+      const expiry = dateValue(getExpiry(m));
+      const days = (expiry - Date.now()) / 86400000;
+      return expiry && days >= 0 && days <= 30;
+    });
+
+    const uniqueMap = new Map();
+    [...lowStockItems, ...expiringSoonItems].forEach((item) => {
+      const key = item.id || `${getName(item)}-${getBatch(item)}`;
+      if (!uniqueMap.has(key)) {
+        uniqueMap.set(key, item);
+      }
+    });
+
+    return [...uniqueMap.values()]
+      .sort((a, b) => getQuantity(a) - getQuantity(b))
+      .slice(0, 5);
+  }, [data.medicines]);
+
   // Filtered Watchlist items for table
   const filteredWatchlist = useMemo(() => {
     let items = [...data.medicines];
@@ -453,7 +527,9 @@ export default function PharmacyDashboard() {
       items = items.filter((m) => getQuantity(m) <= 0);
     } else if (tabIndex === 2) {
       // Low stock
-      items = items.filter((m) => getQuantity(m) > 0 && getQuantity(m) <= getReorderLevel(m));
+      items = items.filter(
+        (m) => getQuantity(m) > 0 && getQuantity(m) <= getReorderLevel(m),
+      );
     } else if (tabIndex === 3) {
       // Expiring soon
       items = items.filter((m) => {
@@ -468,7 +544,7 @@ export default function PharmacyDashboard() {
           (m) =>
             getQuantity(m) <= getReorderLevel(m) ||
             (dateValue(getExpiry(m)) &&
-              (dateValue(getExpiry(m)) - Date.now()) / 86400000 <= 90)
+              (dateValue(getExpiry(m)) - Date.now()) / 86400000 <= 90),
         )
         .sort((a, b) => getQuantity(a) - getQuantity(b));
     }
@@ -479,7 +555,7 @@ export default function PharmacyDashboard() {
         (m) =>
           getName(m).toLowerCase().includes(q) ||
           getBatch(m).toLowerCase().includes(q) ||
-          getCategory(m).toLowerCase().includes(q)
+          getCategory(m).toLowerCase().includes(q),
       );
     }
 
@@ -505,12 +581,16 @@ export default function PharmacyDashboard() {
       sx={{
         width: "100%",
         p: { xs: 1.5, sm: 2, lg: 2.5, xl: 3 },
-        background: palette.page,
+        background: (theme) =>
+          theme.palette.mode === "dark" ? "transparent" : palette.page,
         minHeight: "100vh",
       }}
     >
       {/* GLOSSY HERO HEADER BANNER WITH INSTANT MEDICINE & SHELF FINDER */}
-      <Paper elevation={0} sx={{ ...glassSx, p: 0, mb: 2.5, overflow: "hidden" }}>
+      <Paper
+        elevation={0}
+        sx={{ ...glassSx, p: 0, mb: 2.5, overflow: "hidden" }}
+      >
         <Box
           sx={{
             background: gradients.indigo,
@@ -535,9 +615,23 @@ export default function PharmacyDashboard() {
             >
               <MedicationIcon sx={{ fontSize: 30 }} />
             </Avatar>
-            <Box>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Typography variant="h4" sx={{ fontWeight: 950, color: "#fff" }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                flexWrap="wrap"
+                useFlexGap
+              >
+                <Typography
+                  variant="h4"
+                  sx={{
+                    fontWeight: 800,
+                    color: "#fff",
+                    fontSize: { xs: "1.25rem", sm: "1.45rem", md: "1.6rem" },
+                    lineHeight: 1.2,
+                  }}
+                >
                   Pharmacy Operations Portal
                 </Typography>
                 <Chip
@@ -560,13 +654,14 @@ export default function PharmacyDashboard() {
                   mt: 0.3,
                 }}
               >
-                Stock monitoring, shelf location finder, cold chain monitoring & dispensing.
+                Stock monitoring, shelf location finder, cold chain monitoring &
+                dispensing.
               </Typography>
             </Box>
           </Stack>
 
           {/* Quick Shelf Location Search Input */}
-          <Box sx={{ position: "relative", minWidth: { lg: 320 } }}>
+          <Box sx={{ position: "relative", minWidth: { xs: "100%", sm: 240, lg: 240, xl: 300 } }}>
             <TextField
               size="small"
               placeholder="Find medicine / rack location..."
@@ -576,7 +671,9 @@ export default function PharmacyDashboard() {
                 input: {
                   startAdornment: (
                     <InputAdornment position="start">
-                      <SearchIcon sx={{ color: "rgba(255,255,255,0.7)", fontSize: 20 }} />
+                      <SearchIcon
+                        sx={{ color: "rgba(255,255,255,0.7)", fontSize: 20 }}
+                      />
                     </InputAdornment>
                   ),
                 },
@@ -590,7 +687,10 @@ export default function PharmacyDashboard() {
                   fontWeight: 700,
                   "& fieldset": { borderColor: "rgba(255,255,255,0.3)" },
                   "&:hover fieldset": { borderColor: "#fff" },
-                  "& input::placeholder": { color: "rgba(255,255,255,0.7)", opacity: 1 },
+                  "& input::placeholder": {
+                    color: "rgba(255,255,255,0.7)",
+                    opacity: 1,
+                  },
                 },
               }}
             />
@@ -628,7 +728,13 @@ export default function PharmacyDashboard() {
                     }}
                   >
                     <Box>
-                      <Typography sx={{ fontWeight: 800, fontSize: 13, color: palette.ink }}>
+                      <Typography
+                        sx={{
+                          fontWeight: 800,
+                          fontSize: 13,
+                          color: palette.ink,
+                        }}
+                      >
                         {getName(med)}
                       </Typography>
                       <Typography sx={{ fontSize: 11, color: palette.muted }}>
@@ -647,7 +753,13 @@ export default function PharmacyDashboard() {
             )}
           </Box>
 
-          <Stack direction="row" spacing={1.2} flexWrap="wrap" alignItems="center">
+          <Stack
+            direction="row"
+            spacing={1.2}
+            flexWrap="wrap"
+            alignItems="center"
+            sx={{ flexShrink: 0 }}
+          >
             <Button
               component={Link}
               to="/PharmacyBilling"
@@ -657,8 +769,9 @@ export default function PharmacyDashboard() {
                 borderRadius: 2.5,
                 height: 42,
                 px: 2.2,
-                fontWeight: 850,
+                fontWeight: 800,
                 textTransform: "none",
+                whiteSpace: "nowrap",
                 color: "#1e1b4b",
                 bgcolor: "#fff",
                 boxShadow: "0 6px 18px rgba(0,0,0,0.15)",
@@ -710,12 +823,12 @@ export default function PharmacyDashboard() {
           <StatCard
             title="Pending Verification"
             value={numberFormatter.format(metrics.pendingRx.length)}
-            detail="Click to review prescriptions"
+            detail="Review pending prescriptions"
             icon={PendingActionsIcon}
             accent={palette.blue}
             gradient={gradients.blue}
             badge={metrics.pendingRx.length ? "ACTION NEEDED" : "CLEAR"}
-            onClick={() => metrics.pendingRx.length > 0 && setSelectedRx(metrics.pendingRx[0])}
+            to="/prescriptions"
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 4, lg: 2 }}>
@@ -738,7 +851,7 @@ export default function PharmacyDashboard() {
             accent={palette.amber}
             gradient={gradients.amber}
             badge={`${metrics.lowStockPct}%`}
-            onClick={() => setTabIndex(2)}
+            to="/CurrentStockRegister"
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 4, lg: 2 }}>
@@ -750,7 +863,7 @@ export default function PharmacyDashboard() {
             accent={palette.red}
             gradient={gradients.red}
             badge={metrics.outOfStock.length > 0 ? "CRITICAL" : "OK"}
-            onClick={() => setTabIndex(1)}
+            to="/CurrentStockRegister"
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 4, lg: 2 }}>
@@ -761,76 +874,145 @@ export default function PharmacyDashboard() {
             icon={Inventory2Icon}
             accent={palette.violet}
             gradient={gradients.violet}
-            onClick={() => setTabIndex(3)}
+            to="/CurrentStockRegister"
           />
         </Grid>
       </Grid>
 
       {/* COLD CHAIN TEMPERATURE MONITOR & EXPIRING VENDOR RETURN QUEUE */}
       <Grid container spacing={2.5} sx={{ mb: 2.5 }}>
-        {/* Cold-Storage Refrigerator Monitor */}
         <Grid size={{ xs: 12, md: 4 }}>
-          <Paper elevation={0} sx={{ ...cardSx, p: 2.25, height: "100%", bgcolor: "#0f172a", color: "#fff" }}>
-            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2 }}>
+          <Paper elevation={0} sx={{ ...cardSx, p: 2.25, height: "100%" }}>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                mb: 2,
+              }}
+            >
               <Box>
-                <Typography sx={{ fontWeight: 900, color: "#fff", fontSize: 16 }}>
-                  Cold-Storage Temperature
+                <Typography
+                  sx={{ fontWeight: 900, color: palette.ink, fontSize: 16 }}
+                >
+                  Prescription Verification Queue
                 </Typography>
-                <Typography sx={{ color: "rgba(255,255,255,0.7)", fontSize: 12 }}>
-                  Insulin, Vaccines & Biologics Monitoring
+                <Typography
+                  sx={{ color: palette.muted, fontSize: 12.5, fontWeight: 600 }}
+                >
+                  Latest prescriptions waiting pharmacist review
                 </Typography>
               </Box>
-              <Avatar sx={{ bgcolor: "rgba(6,182,212,0.2)", color: "#06b6d4", width: 40, height: 40 }}>
-                <AcUnitIcon />
-              </Avatar>
+              <AssignmentTurnedInIcon sx={{ color: palette.blue }} />
             </Box>
 
-            <Stack spacing={1.5}>
-              <Box sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <Box>
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.7)", fontWeight: 700 }}>
-                    Main Cold Room (Ref #1)
-                  </Typography>
-                  <Typography variant="h5" sx={{ fontWeight: 950, color: "#38bdf8" }}>
-                    3.8 °C
-                  </Typography>
-                </Box>
-                <Chip label="OPTIMAL (2°-8°C)" size="small" sx={{ bgcolor: "rgba(16,185,129,0.2)", color: "#34d399", fontWeight: 800 }} />
-              </Box>
-
-              <Box sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <Box>
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.7)", fontWeight: 700 }}>
-                    Vaccine Chamber (Ref #2)
-                  </Typography>
-                  <Typography variant="h5" sx={{ fontWeight: 950, color: "#38bdf8" }}>
-                    4.2 °C
-                  </Typography>
-                </Box>
-                <Chip label="NORMAL" size="small" sx={{ bgcolor: "rgba(16,185,129,0.2)", color: "#34d399", fontWeight: 800 }} />
-              </Box>
+            <Stack spacing={1.25}>
+              {metrics.pendingRx.length ? (
+                metrics.pendingRx.slice(0, 4).map((rx, idx) => (
+                  <Box
+                    key={rx.id || idx}
+                    sx={{
+                      p: 1.2,
+                      borderRadius: 2.5,
+                      bgcolor: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0, pr: 1 }}>
+                      <Typography
+                        sx={{
+                          fontWeight: 800,
+                          fontSize: 13,
+                          color: palette.ink,
+                        }}
+                        noWrap
+                      >
+                        {rx.patientName || rx.patient || "Unknown patient"}
+                      </Typography>
+                      <Typography
+                        sx={{
+                          fontSize: 11.5,
+                          color: palette.muted,
+                          fontWeight: 600,
+                        }}
+                        noWrap
+                      >
+                        {rx.doctorName || rx.doctor || "Dr. Assigned"} ·{" "}
+                        {new Date(getPrescriptionDate(rx)).toLocaleDateString(
+                          "en-IN",
+                          { day: "2-digit", month: "short" },
+                        )}
+                      </Typography>
+                    </Box>
+                    <Chip
+                      label={(rx.status || "Pending").toString()}
+                      size="small"
+                      color="warning"
+                      sx={{ fontWeight: 800, fontSize: 11, height: 22 }}
+                    />
+                  </Box>
+                ))
+              ) : (
+                <Typography
+                  variant="body2"
+                  sx={{ color: palette.muted, textAlign: "center", py: 2 }}
+                >
+                  No prescriptions are waiting for verification right now.
+                </Typography>
+              )}
             </Stack>
 
-            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)", mt: 2, display: "block", textAlign: "center" }}>
-              ⚡ Automated sensors active · Last sync: 1 min ago
-            </Typography>
+            <Box sx={{ mt: 2, pt: 1.5, borderTop: "1px dashed #e2e8f0" }}>
+              <Button
+                component={Link}
+                to="/prescriptions"
+                fullWidth
+                variant="outlined"
+                endIcon={<ArrowForwardIcon />}
+                sx={{
+                  borderRadius: 2.5,
+                  textTransform: "none",
+                  fontWeight: 850,
+                }}
+              >
+                Review All Prescriptions
+              </Button>
+            </Box>
           </Paper>
         </Grid>
 
-        {/* Vendor Return Queue (<60 days expiry) */}
         <Grid size={{ xs: 12, md: 8 }}>
           <Paper elevation={0} sx={{ ...cardSx, p: 2.25, height: "100%" }}>
-            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.8 }}>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                mb: 1.8,
+              }}
+            >
               <Box>
-                <Typography sx={{ fontWeight: 900, color: palette.ink, fontSize: 16 }}>
-                  Expiring Batches Vendor Return Queue (&lt; 60 Days)
+                <Typography
+                  sx={{ fontWeight: 900, color: palette.ink, fontSize: 16 }}
+                >
+                  Critical Stock Alerts
                 </Typography>
-                <Typography sx={{ color: palette.muted, fontSize: 12.5, fontWeight: 600 }}>
-                  Items eligible for immediate supplier replacement or credit note return
+                <Typography
+                  sx={{ color: palette.muted, fontSize: 12.5, fontWeight: 600 }}
+                >
+                  Low stock and soon-expiring medicines needing action
                 </Typography>
               </Box>
-              <Button component={Link} to="/PurchaseReturn" startIcon={<RepeatIcon />} sx={{ fontWeight: 850, textTransform: "none" }}>
-                Create Purchase Return
+              <Button
+                component={Link}
+                to="/CurrentStockRegister"
+                endIcon={<ArrowForwardIcon />}
+                sx={{ fontWeight: 850, textTransform: "none" }}
+              >
+                View Stock Register
               </Button>
             </Box>
 
@@ -838,50 +1020,124 @@ export default function PharmacyDashboard() {
               <Table size="small">
                 <TableHead sx={{ bgcolor: "#f8fafc" }}>
                   <TableRow>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Medicine</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Batch No.</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Vendor / Supplier</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Expiry Date</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 900, color: palette.ink }}>Action</TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Medicine
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Batch
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Stock
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Expiry
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{ fontWeight: 900, color: palette.ink }}
+                    >
+                      Status
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {vendorReturnList.length ? (
-                    vendorReturnList.map((item, idx) => (
-                      <TableRow key={item.id || idx} hover>
-                        <TableCell>
-                          <Typography sx={{ fontWeight: 800, fontSize: 13, color: palette.ink }}>
-                            {getName(item)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Typography sx={{ fontSize: 12, fontWeight: 700, color: palette.muted }}>
-                            {getBatch(item)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Typography sx={{ fontSize: 12, fontWeight: 650, color: palette.ink }}>
-                            {getSupplier(item)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={new Date(getExpiry(item)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
-                            size="small"
-                            sx={{ bgcolor: "#fff7ed", color: palette.amber, fontWeight: 800, fontSize: 11 }}
-                          />
-                        </TableCell>
-                        <TableCell align="right">
-                          <Button component={Link} to="/PurchaseReturn" size="small" variant="outlined" color="warning" sx={{ borderRadius: 2, textTransform: "none", fontWeight: 800, py: 0.2, px: 1, fontSize: 11 }}>
-                            Return
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                  {criticalAlerts.length ? (
+                    criticalAlerts.map((item, idx) => {
+                      const expiry = getExpiry(item);
+                      const qty = getQuantity(item);
+                      const isOut = qty <= 0;
+                      const isLow = !isOut && qty <= getReorderLevel(item);
+                      const isExpiring =
+                        expiry &&
+                        (dateValue(expiry) - Date.now()) / 86400000 <= 30;
+
+                      return (
+                        <TableRow key={item.id || item.medicineId || idx} hover>
+                          <TableCell>
+                            <Typography
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: 13,
+                                color: palette.ink,
+                              }}
+                            >
+                              {getName(item)}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Typography
+                              sx={{
+                                fontSize: 12.5,
+                                color: palette.muted,
+                                fontWeight: 600,
+                              }}
+                            >
+                              {getBatch(item)}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Typography
+                              sx={{
+                                fontWeight: 900,
+                                fontSize: 13,
+                                color: isOut
+                                  ? palette.red
+                                  : isLow
+                                    ? palette.amber
+                                    : palette.ink,
+                              }}
+                            >
+                              {qty}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Typography
+                              sx={{
+                                fontSize: 12.5,
+                                color: isExpiring ? palette.amber : palette.ink,
+                                fontWeight: 650,
+                              }}
+                            >
+                              {expiry
+                                ? new Date(expiry).toLocaleDateString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })
+                                : "—"}
+                            </Typography>
+                          </TableCell>
+                          <TableCell align="right">
+                            <Chip
+                              size="small"
+                              label={
+                                isOut
+                                  ? "Out of Stock"
+                                  : isExpiring
+                                    ? "Expiring Soon"
+                                    : "Low Stock"
+                              }
+                              color={
+                                isOut
+                                  ? "error"
+                                  : isExpiring
+                                    ? "warning"
+                                    : "warning"
+                              }
+                              sx={{ fontWeight: 800, fontSize: 11 }}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={5} align="center" sx={{ py: 3, color: palette.muted, fontWeight: 650 }}>
-                        No near-expiry batches eligible for return currently.
+                      <TableCell
+                        colSpan={5}
+                        align="center"
+                        sx={{ py: 3, color: palette.muted, fontWeight: 650 }}
+                      >
+                        No critical stock alerts available at this time.
                       </TableCell>
                     </TableRow>
                   )}
@@ -907,10 +1163,14 @@ export default function PharmacyDashboard() {
               }}
             >
               <Box>
-                <Typography sx={{ fontWeight: 900, color: palette.ink, fontSize: 17 }}>
+                <Typography
+                  sx={{ fontWeight: 900, color: palette.ink, fontSize: 17 }}
+                >
                   Recent Pharmacy Billing & Dispensing Activity
                 </Typography>
-                <Typography sx={{ color: palette.muted, fontSize: 13, fontWeight: 600 }}>
+                <Typography
+                  sx={{ color: palette.muted, fontSize: 13, fontWeight: 600 }}
+                >
                   Latest completed patient dispenses and billing records
                 </Typography>
               </Box>
@@ -928,35 +1188,71 @@ export default function PharmacyDashboard() {
               <Table size="small" stickyHeader>
                 <TableHead sx={{ bgcolor: "#f8fafc" }}>
                   <TableRow>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Bill ID</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Patient Name</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Prescribed By</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Items Dispensed</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Date & Time</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 900, color: palette.ink }}>Action</TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Bill ID
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Patient Name
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Prescribed By
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Items Dispensed
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Date & Time
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{ fontWeight: 900, color: palette.ink }}
+                    >
+                      Action
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {recentBills.length ? (
                     recentBills.map((bill, index) => {
                       const dateStr = getBillDate(bill);
-                      const billIdStr = bill.billNumber || bill.billNo || bill.id || `BILL-${index + 101}`;
+                      const billIdStr =
+                        bill.billNumber ||
+                        bill.billNo ||
+                        bill.id ||
+                        `BILL-${index + 101}`;
                       return (
                         <TableRow key={bill.id || index} hover>
                           <TableCell>
                             <Chip
                               label={String(billIdStr)}
                               size="small"
-                              sx={{ fontWeight: 800, bgcolor: "rgba(37,99,235,0.08)", color: palette.blue, height: 22 }}
+                              sx={{
+                                fontWeight: 800,
+                                bgcolor: "rgba(37,99,235,0.08)",
+                                color: palette.blue,
+                                height: 22,
+                              }}
                             />
                           </TableCell>
                           <TableCell>
-                            <Typography sx={{ fontWeight: 800, fontSize: 13.5, color: palette.ink }}>
+                            <Typography
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: 13.5,
+                                color: palette.ink,
+                              }}
+                            >
                               {getPatientName(bill)}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Typography sx={{ fontWeight: 650, fontSize: 12.5, color: palette.muted }}>
+                            <Typography
+                              sx={{
+                                fontWeight: 650,
+                                fontSize: 12.5,
+                                color: palette.muted,
+                              }}
+                            >
                               {getDoctorName(bill)}
                             </Typography>
                           </TableCell>
@@ -964,11 +1260,22 @@ export default function PharmacyDashboard() {
                             <Chip
                               label={`${getItemCount(bill)} items`}
                               size="small"
-                              sx={{ fontWeight: 800, bgcolor: "#f1f5f9", fontSize: 11, height: 20 }}
+                              sx={{
+                                fontWeight: 800,
+                                bgcolor: "#f1f5f9",
+                                fontSize: 11,
+                                height: 20,
+                              }}
                             />
                           </TableCell>
                           <TableCell>
-                            <Typography sx={{ fontSize: 12, fontWeight: 650, color: palette.ink }}>
+                            <Typography
+                              sx={{
+                                fontSize: 12,
+                                fontWeight: 650,
+                                color: palette.ink,
+                              }}
+                            >
                               {dateStr
                                 ? new Date(dateStr).toLocaleString("en-IN", {
                                     day: "2-digit",
@@ -985,8 +1292,17 @@ export default function PharmacyDashboard() {
                               to={`/pharmacy-bill/${bill.id || billIdStr}`}
                               size="small"
                               variant="outlined"
-                              startIcon={<VisibilityIcon sx={{ fontSize: 14 }} />}
-                              sx={{ borderRadius: 2, textTransform: "none", fontWeight: 800, py: 0.3, px: 1.2, fontSize: 11.5 }}
+                              startIcon={
+                                <VisibilityIcon sx={{ fontSize: 14 }} />
+                              }
+                              sx={{
+                                borderRadius: 2,
+                                textTransform: "none",
+                                fontWeight: 800,
+                                py: 0.3,
+                                px: 1.2,
+                                fontSize: 11.5,
+                              }}
                             >
                               View
                             </Button>
@@ -996,7 +1312,11 @@ export default function PharmacyDashboard() {
                     })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={6} align="center" sx={{ py: 4, color: palette.muted, fontWeight: 700 }}>
+                      <TableCell
+                        colSpan={6}
+                        align="center"
+                        sx={{ py: 4, color: palette.muted, fontWeight: 700 }}
+                      >
                         No billing logs recorded yet today.
                       </TableCell>
                     </TableRow>
@@ -1009,14 +1329,39 @@ export default function PharmacyDashboard() {
 
         {/* Fast-Moving & Available Stock Register */}
         <Grid size={{ xs: 12, lg: 4 }}>
-          <Paper elevation={0} sx={{ ...cardSx, p: 2.25, height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <Paper
+            elevation={0}
+            sx={{
+              ...cardSx,
+              p: 2.25,
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
             <Box>
-              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.8 }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  mb: 1.8,
+                }}
+              >
                 <Box>
-                  <Typography sx={{ fontWeight: 900, color: palette.ink, fontSize: 16 }}>
+                  <Typography
+                    sx={{ fontWeight: 900, color: palette.ink, fontSize: 16 }}
+                  >
                     Fast-Moving Stock & Shelf Rack
                   </Typography>
-                  <Typography sx={{ color: palette.muted, fontSize: 12.5, fontWeight: 600 }}>
+                  <Typography
+                    sx={{
+                      color: palette.muted,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                  >
                     Storage location & high-turnover items
                   </Typography>
                 </Box>
@@ -1039,22 +1384,43 @@ export default function PharmacyDashboard() {
                       }}
                     >
                       <Box sx={{ minWidth: 0, pr: 1 }}>
-                        <Typography sx={{ fontWeight: 800, fontSize: 13, color: palette.ink }} noWrap>
+                        <Typography
+                          sx={{
+                            fontWeight: 800,
+                            fontSize: 13,
+                            color: palette.ink,
+                          }}
+                          noWrap
+                        >
                           {getName(item)}
                         </Typography>
-                        <Typography sx={{ fontSize: 11.5, color: palette.muted, fontWeight: 600 }}>
+                        <Typography
+                          sx={{
+                            fontSize: 11.5,
+                            color: palette.muted,
+                            fontWeight: 600,
+                          }}
+                        >
                           📍 {getRackLocation(item)} · Batch: {getBatch(item)}
                         </Typography>
                       </Box>
                       <Chip
                         label={`${getQuantity(item)} in stock`}
                         size="small"
-                        sx={{ bgcolor: "rgba(15,118,110,0.12)", color: palette.teal, fontWeight: 900, fontSize: 11 }}
+                        sx={{
+                          bgcolor: "rgba(15,118,110,0.12)",
+                          color: palette.teal,
+                          fontWeight: 900,
+                          fontSize: 11,
+                        }}
                       />
                     </Box>
                   ))
                 ) : (
-                  <Typography variant="body2" sx={{ color: palette.muted, textAlign: "center", py: 2 }}>
+                  <Typography
+                    variant="body2"
+                    sx={{ color: palette.muted, textAlign: "center", py: 2 }}
+                  >
                     No stock data available.
                   </Typography>
                 )}
@@ -1068,7 +1434,11 @@ export default function PharmacyDashboard() {
                 fullWidth
                 variant="outlined"
                 endIcon={<ArrowForwardIcon />}
-                sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 850 }}
+                sx={{
+                  borderRadius: 2.5,
+                  textTransform: "none",
+                  fontWeight: 850,
+                }}
               >
                 Manage Full Catalog & Racks
               </Button>
@@ -1094,11 +1464,16 @@ export default function PharmacyDashboard() {
               }}
             >
               <Box>
-                <Typography sx={{ fontWeight: 900, color: palette.ink, fontSize: 17 }}>
+                <Typography
+                  sx={{ fontWeight: 900, color: palette.ink, fontSize: 17 }}
+                >
                   Pharmacy Inventory Watchlist
                 </Typography>
-                <Typography sx={{ color: palette.muted, fontSize: 13, fontWeight: 600 }}>
-                  Items requiring immediate reorder, expiry check, or stock replenishment
+                <Typography
+                  sx={{ color: palette.muted, fontSize: 13, fontWeight: 600 }}
+                >
+                  Items requiring immediate reorder, expiry check, or stock
+                  replenishment
                 </Typography>
               </Box>
 
@@ -1111,12 +1486,17 @@ export default function PharmacyDashboard() {
                   input: {
                     startAdornment: (
                       <InputAdornment position="start">
-                        <SearchIcon sx={{ color: palette.muted, fontSize: 18 }} />
+                        <SearchIcon
+                          sx={{ color: palette.muted, fontSize: 18 }}
+                        />
                       </InputAdornment>
                     ),
                   },
                 }}
-                sx={{ width: { xs: "100%", sm: 220 }, "& .MuiOutlinedInput-root": { borderRadius: 2.5 } }}
+                sx={{
+                  width: { xs: "100%", sm: 220 },
+                  "& .MuiOutlinedInput-root": { borderRadius: 2.5 },
+                }}
               />
             </Box>
 
@@ -1127,10 +1507,17 @@ export default function PharmacyDashboard() {
                 px: 2,
                 borderBottom: "1px solid #f1f5f9",
                 minHeight: 44,
-                "& .MuiTab-root": { fontWeight: 800, textTransform: "none", minHeight: 44, fontSize: 13 },
+                "& .MuiTab-root": {
+                  fontWeight: 800,
+                  textTransform: "none",
+                  minHeight: 44,
+                  fontSize: 13,
+                },
               }}
             >
-              <Tab label={`All Watchlist (${metrics.lowStock.length + metrics.outOfStock.length})`} />
+              <Tab
+                label={`All Watchlist (${metrics.lowStock.length + metrics.outOfStock.length})`}
+              />
               <Tab label={`Out of Stock (${metrics.outOfStock.length})`} />
               <Tab label={`Low Stock (${metrics.lowStock.length})`} />
               <Tab label={`Expiring Soon (${metrics.nearExpiry.length})`} />
@@ -1140,13 +1527,30 @@ export default function PharmacyDashboard() {
               <Table size="small" stickyHeader>
                 <TableHead sx={{ bgcolor: "#f8fafc" }}>
                   <TableRow>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Medicine & Category</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Shelf / Rack</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Batch No.</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Stock Qty</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Expiry Date</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>Status</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 900, color: palette.ink }}>Action</TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Medicine & Category
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Shelf / Rack
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Batch No.
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Stock Qty
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Expiry Date
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 900, color: palette.ink }}>
+                      Status
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{ fontWeight: 900, color: palette.ink }}
+                    >
+                      Action
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -1154,39 +1558,83 @@ export default function PharmacyDashboard() {
                     filteredWatchlist.slice(0, 7).map((item, index) => {
                       const qty = getQuantity(item);
                       const expiry = getExpiry(item);
-                      const isNearExp = expiry && (dateValue(expiry) - Date.now()) / 86400000 <= 90;
+                      const isNearExp =
+                        expiry &&
+                        (dateValue(expiry) - Date.now()) / 86400000 <= 90;
                       const isOut = qty <= 0;
                       const isLow = !isOut && qty <= getReorderLevel(item);
 
                       return (
-                        <TableRow key={item.id || item.medicineId || index} hover>
+                        <TableRow
+                          key={item.id || item.medicineId || index}
+                          hover
+                        >
                           <TableCell>
-                            <Typography sx={{ fontWeight: 800, fontSize: 13.5, color: palette.ink }}>
+                            <Typography
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: 13.5,
+                                color: palette.ink,
+                              }}
+                            >
                               {getName(item)}
                             </Typography>
                             <Chip
                               label={getCategory(item)}
                               size="small"
-                              sx={{ height: 18, fontSize: 10, fontWeight: 700, bgcolor: "#f1f5f9" }}
+                              sx={{
+                                height: 18,
+                                fontSize: 10,
+                                fontWeight: 700,
+                                bgcolor: "#f1f5f9",
+                              }}
                             />
                           </TableCell>
                           <TableCell>
-                            <Typography sx={{ fontWeight: 700, fontSize: 12.5, color: palette.indigo }}>
+                            <Typography
+                              sx={{
+                                fontWeight: 700,
+                                fontSize: 12.5,
+                                color: palette.indigo,
+                              }}
+                            >
                               📍 {getRackLocation(item)}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Typography sx={{ fontWeight: 700, fontSize: 12.5, color: palette.muted }}>
+                            <Typography
+                              sx={{
+                                fontWeight: 700,
+                                fontSize: 12.5,
+                                color: palette.muted,
+                              }}
+                            >
                               {getBatch(item)}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Typography sx={{ fontWeight: 900, fontSize: 14, color: isOut ? palette.red : isLow ? palette.amber : palette.ink }}>
+                            <Typography
+                              sx={{
+                                fontWeight: 900,
+                                fontSize: 14,
+                                color: isOut
+                                  ? palette.red
+                                  : isLow
+                                    ? palette.amber
+                                    : palette.ink,
+                              }}
+                            >
                               {qty}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Typography sx={{ fontSize: 12.5, fontWeight: 650, color: isNearExp ? palette.amber : palette.ink }}>
+                            <Typography
+                              sx={{
+                                fontSize: 12.5,
+                                fontWeight: 650,
+                                color: isNearExp ? palette.amber : palette.ink,
+                              }}
+                            >
                               {expiry
                                 ? new Date(expiry).toLocaleDateString("en-IN", {
                                     day: "2-digit",
@@ -1199,8 +1647,22 @@ export default function PharmacyDashboard() {
                           <TableCell>
                             <Chip
                               size="small"
-                              label={isOut ? "Out of Stock" : isNearExp ? "Near Expiry" : isLow ? "Low Stock" : "In Stock"}
-                              color={isOut ? "error" : isNearExp || isLow ? "warning" : "success"}
+                              label={
+                                isOut
+                                  ? "Out of Stock"
+                                  : isNearExp
+                                    ? "Near Expiry"
+                                    : isLow
+                                      ? "Low Stock"
+                                      : "In Stock"
+                              }
+                              color={
+                                isOut
+                                  ? "error"
+                                  : isNearExp || isLow
+                                    ? "warning"
+                                    : "success"
+                              }
                               sx={{ fontWeight: 800, fontSize: 11 }}
                             />
                           </TableCell>
@@ -1210,7 +1672,14 @@ export default function PharmacyDashboard() {
                               to="/CurrentStockRegister"
                               size="small"
                               variant="outlined"
-                              sx={{ borderRadius: 2, textTransform: "none", fontWeight: 800, py: 0.3, px: 1.2, fontSize: 11.5 }}
+                              sx={{
+                                borderRadius: 2,
+                                textTransform: "none",
+                                fontWeight: 800,
+                                py: 0.3,
+                                px: 1.2,
+                                fontSize: 11.5,
+                              }}
                             >
                               Manage
                             </Button>
@@ -1220,7 +1689,11 @@ export default function PharmacyDashboard() {
                     })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={7} align="center" sx={{ py: 4, color: palette.muted, fontWeight: 700 }}>
+                      <TableCell
+                        colSpan={7}
+                        align="center"
+                        sx={{ py: 4, color: palette.muted, fontWeight: 700 }}
+                      >
                         No items match the selected watchlist filter.
                       </TableCell>
                     </TableRow>
@@ -1230,89 +1703,203 @@ export default function PharmacyDashboard() {
             </TableContainer>
 
             <Divider />
-            <Box sx={{ p: 1.5, px: 2.25, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <Typography variant="caption" sx={{ color: palette.muted, fontWeight: 700 }}>
-                Showing {Math.min(filteredWatchlist.length, 7)} of {filteredWatchlist.length} watchlist records
+            <Box
+              sx={{
+                p: 1.5,
+                px: 2.25,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <Typography
+                variant="caption"
+                sx={{ color: palette.muted, fontWeight: 700 }}
+              >
+                Showing {Math.min(filteredWatchlist.length, 7)} of{" "}
+                {filteredWatchlist.length} watchlist records
               </Typography>
-              <Button component={Link} to="/CurrentStockRegister" endIcon={<ArrowForwardIcon />} sx={{ fontWeight: 850, textTransform: "none", fontSize: 13 }}>
+              <Button
+                component={Link}
+                to="/CurrentStockRegister"
+                endIcon={<ArrowForwardIcon />}
+                sx={{ fontWeight: 850, textTransform: "none", fontSize: 13 }}
+              >
                 Full Current Stock Register
               </Button>
             </Box>
           </Paper>
         </Grid>
 
-        {/* Supplier Reorder Queue & Quick Shortcuts */}
         <Grid size={{ xs: 12, xl: 4 }}>
           <Stack spacing={2.5}>
-            {/* Supplier Replenishment Queue */}
             <Paper elevation={0} sx={{ ...cardSx, p: 2.25 }}>
-              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.8 }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  mb: 1.8,
+                }}
+              >
                 <Box>
-                  <Typography sx={{ fontWeight: 900, color: palette.ink, fontSize: 16 }}>
-                    Supplier Reorder Queue
+                  <Typography
+                    sx={{ fontWeight: 900, color: palette.ink, fontSize: 16 }}
+                  >
+                    Live Inventory Insights
                   </Typography>
-                  <Typography sx={{ color: palette.muted, fontSize: 12.5, fontWeight: 600 }}>
-                    Items requiring purchase order creation
+                  <Typography
+                    sx={{
+                      color: palette.muted,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                  >
+                    Top alerts from current medicine stock and expiry data
                   </Typography>
                 </Box>
-                <LocalShippingIcon sx={{ color: palette.amber }} />
+                <Inventory2Icon sx={{ color: palette.teal }} />
               </Box>
 
               <Stack spacing={1.3}>
-                {reorderQueue.length ? (
-                  reorderQueue.map((med) => (
-                    <Box
-                      key={med.id || med.medicineId}
-                      sx={{
-                        p: 1.3,
-                        borderRadius: 2.5,
-                        bgcolor: "#fffbeb",
-                        border: "1px solid rgba(217,119,6,0.25)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Box sx={{ minWidth: 0, pr: 1 }}>
-                        <Typography sx={{ fontSize: 13, fontWeight: 800, color: palette.ink, lineHeight: 1.2 }} noWrap>
-                          {getName(med)}
-                        </Typography>
-                        <Typography sx={{ fontSize: 11.5, color: palette.muted, fontWeight: 600 }}>
-                          Qty: {getQuantity(med)} (Reorder at {getReorderLevel(med)}) · {getSupplier(med)}
-                        </Typography>
-                      </Box>
-                      <Button
-                        component={Link}
-                        to="/PharmacyPurchase"
-                        size="small"
-                        variant="contained"
-                        sx={{ bgcolor: palette.amber, textTransform: "none", fontWeight: 850, borderRadius: 2, fontSize: 11, py: 0.3, px: 1.2 }}
+                {criticalAlerts.length ? (
+                  criticalAlerts.map((item, idx) => {
+                    const expiry = getExpiry(item);
+                    const qty = getQuantity(item);
+                    const isOut = qty <= 0;
+                    const isLow = !isOut && qty <= getReorderLevel(item);
+                    const isExpiring =
+                      expiry &&
+                      (dateValue(expiry) - Date.now()) / 86400000 <= 30;
+                    return (
+                      <Box
+                        key={item.id || item.medicineId || idx}
+                        sx={{
+                          p: 1.3,
+                          borderRadius: 2.5,
+                          bgcolor: "#f8fafc",
+                          border: "1px solid #e2e8f0",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
                       >
-                        Order PO
-                      </Button>
-                    </Box>
-                  ))
+                        <Box sx={{ minWidth: 0, pr: 1 }}>
+                          <Typography
+                            sx={{
+                              fontSize: 13,
+                              fontWeight: 800,
+                              color: palette.ink,
+                              lineHeight: 1.2,
+                            }}
+                            noWrap
+                          >
+                            {getName(item)}
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: 11.5,
+                              color: palette.muted,
+                              fontWeight: 600,
+                            }}
+                            noWrap
+                          >
+                            {isOut
+                              ? "Out of stock"
+                              : isExpiring
+                                ? "Expiring soon"
+                                : "Low stock"}{" "}
+                            · Qty {qty}
+                          </Typography>
+                        </Box>
+                        <Chip
+                          label={isOut ? "OUT" : isExpiring ? "EXP" : "LOW"}
+                          size="small"
+                          color={
+                            isOut ? "error" : isExpiring ? "warning" : "warning"
+                          }
+                          sx={{ fontWeight: 800, fontSize: 11, height: 24 }}
+                        />
+                      </Box>
+                    );
+                  })
                 ) : (
-                  <Typography variant="body2" sx={{ color: palette.muted, textAlign: "center", py: 2 }}>
-                    No stock reorder decisions pending.
+                  <Typography
+                    variant="body2"
+                    sx={{ color: palette.muted, textAlign: "center", py: 2 }}
+                  >
+                    Inventory is stable with no critical alerts.
                   </Typography>
                 )}
               </Stack>
+
+              <Box sx={{ mt: 2, pt: 1.5, borderTop: "1px dashed #e2e8f0" }}>
+                <Button
+                  component={Link}
+                  to="/CurrentStockRegister"
+                  fullWidth
+                  variant="outlined"
+                  endIcon={<ArrowForwardIcon />}
+                  sx={{
+                    borderRadius: 2.5,
+                    textTransform: "none",
+                    fontWeight: 850,
+                  }}
+                >
+                  Open Full Stock Register
+                </Button>
+              </Box>
             </Paper>
 
-            {/* Quick Action Navigation Grid */}
             <Paper elevation={0} sx={{ ...cardSx, p: 2.25 }}>
-              <Typography sx={{ fontWeight: 900, color: palette.ink, fontSize: 16, mb: 1.8 }}>
+              <Typography
+                sx={{
+                  fontWeight: 900,
+                  color: palette.ink,
+                  fontSize: 16,
+                  mb: 1.8,
+                }}
+              >
                 Quick Pharmacy Actions
               </Typography>
               <Grid container spacing={1.2}>
                 {[
-                  { label: "New Billing", to: "/PharmacyBilling", icon: AddShoppingCartIcon, color: palette.teal },
-                  { label: "Prescriptions", to: "/prescriptions", icon: FileUploadIcon, color: palette.blue },
-                  { label: "Stock Register", to: "/CurrentStockRegister", icon: Inventory2Icon, color: palette.violet },
-                  { label: "Purchase Entry", to: "/PharmacyPurchase", icon: LocalShippingIcon, color: palette.amber },
-                  { label: "Supplier Master", to: "/SupplierMaster", icon: LocalHospitalIcon, color: palette.cyan },
-                  { label: "Billing History", to: "/PharmacyHistory", icon: ReceiptLongIcon, color: palette.green },
+                  {
+                    label: "New Billing",
+                    to: "/PharmacyBilling",
+                    icon: AddShoppingCartIcon,
+                    color: palette.teal,
+                  },
+                  {
+                    label: "Prescriptions",
+                    to: "/prescriptions",
+                    icon: FileUploadIcon,
+                    color: palette.blue,
+                  },
+                  {
+                    label: "Stock Register",
+                    to: "/CurrentStockRegister",
+                    icon: Inventory2Icon,
+                    color: palette.violet,
+                  },
+                  {
+                    label: "Purchase Entry",
+                    to: "/PharmacyPurchase",
+                    icon: LocalShippingIcon,
+                    color: palette.amber,
+                  },
+                  {
+                    label: "Supplier Master",
+                    to: "/SupplierMaster",
+                    icon: LocalHospitalIcon,
+                    color: palette.cyan,
+                  },
+                  {
+                    label: "Billing History",
+                    to: "/PharmacyHistory",
+                    icon: ReceiptLongIcon,
+                    color: palette.green,
+                  },
                 ].map((act) => (
                   <Grid key={act.label} size={{ xs: 6 }}>
                     <Button
@@ -1348,53 +1935,115 @@ export default function PharmacyDashboard() {
       </Grid>
 
       {/* PRESCRIPTION VERIFICATION DIALOG MODAL */}
-      <Dialog open={Boolean(selectedRx)} onClose={() => setSelectedRx(null)} maxWidth="sm" fullWidth slotProps={{ paper: { sx: { borderRadius: 4, p: 1 } } }}>
-        <DialogTitle sx={{ fontWeight: 900, color: palette.ink, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <Dialog
+        open={Boolean(selectedRx)}
+        onClose={() => setSelectedRx(null)}
+        maxWidth="sm"
+        fullWidth
+        slotProps={{ paper: { sx: { borderRadius: 4, p: 1 } } }}
+      >
+        <DialogTitle
+          sx={{
+            fontWeight: 900,
+            color: palette.ink,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
           <Stack direction="row" spacing={1} alignItems="center">
             <AssignmentTurnedInIcon color="primary" />
-            <Typography variant="h6" sx={{ fontWeight: 900 }}>Verify Doctor Prescription</Typography>
+            <Typography variant="h6" sx={{ fontWeight: 900 }}>
+              Verify Doctor Prescription
+            </Typography>
           </Stack>
-          <Chip label={selectedRx?.status || "Pending"} color="warning" size="small" sx={{ fontWeight: 800 }} />
+          <Chip
+            label={selectedRx?.status || "Pending"}
+            color="warning"
+            size="small"
+            sx={{ fontWeight: 800 }}
+          />
         </DialogTitle>
         <DialogContent dividers sx={{ borderStyle: "dashed" }}>
           {selectedRx && (
             <Stack spacing={2}>
-              <Box sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
-                <Typography variant="caption" sx={{ color: palette.muted, fontWeight: 700 }}>Patient Details</Typography>
-                <Typography variant="subtitle1" sx={{ fontWeight: 900, color: palette.ink }}>
-                  {selectedRx.patientName || selectedRx.patient || "Patient Name"}
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2.5,
+                  bgcolor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  sx={{ color: palette.muted, fontWeight: 700 }}
+                >
+                  Patient Details
                 </Typography>
-                <Typography variant="caption" sx={{ color: palette.muted, fontWeight: 650 }}>
-                  Doctor: {selectedRx.doctorName || selectedRx.doctor || "Dr. Assigned"}
+                <Typography
+                  variant="subtitle1"
+                  sx={{ fontWeight: 900, color: palette.ink }}
+                >
+                  {selectedRx.patientName ||
+                    selectedRx.patient ||
+                    "Patient Name"}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  sx={{ color: palette.muted, fontWeight: 650 }}
+                >
+                  Doctor:{" "}
+                  {selectedRx.doctorName || selectedRx.doctor || "Dr. Assigned"}
                 </Typography>
               </Box>
 
               <Box>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: palette.ink, mb: 1 }}>
+                <Typography
+                  variant="subtitle2"
+                  sx={{ fontWeight: 800, color: palette.ink, mb: 1 }}
+                >
                   Prescribed Medicines List
                 </Typography>
-                <Paper variant="outlined" sx={{ borderRadius: 2.5, overflow: "hidden" }}>
+                <Paper
+                  variant="outlined"
+                  sx={{ borderRadius: 2.5, overflow: "hidden" }}
+                >
                   <Table size="small">
                     <TableHead sx={{ bgcolor: "#f1f5f9" }}>
                       <TableRow>
                         <TableCell sx={{ fontWeight: 800 }}>Medicine</TableCell>
-                        <TableCell sx={{ fontWeight: 800 }}>Dosage / Frequency</TableCell>
+                        <TableCell sx={{ fontWeight: 800 }}>
+                          Dosage / Frequency
+                        </TableCell>
                         <TableCell sx={{ fontWeight: 800 }}>Qty</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {Array.isArray(selectedRx.medicines || selectedRx.items) ? (
-                        (selectedRx.medicines || selectedRx.items).map((m, i) => (
-                          <TableRow key={i}>
-                            <TableCell sx={{ fontWeight: 750 }}>{m.name || m.medicineName || m}</TableCell>
-                            <TableCell>{m.dosage || m.frequency || "1-0-1"}</TableCell>
-                            <TableCell sx={{ fontWeight: 800 }}>{m.quantity || m.qty || 1}</TableCell>
-                          </TableRow>
-                        ))
+                      {Array.isArray(
+                        selectedRx.medicines || selectedRx.items,
+                      ) ? (
+                        (selectedRx.medicines || selectedRx.items).map(
+                          (m, i) => (
+                            <TableRow key={i}>
+                              <TableCell sx={{ fontWeight: 750 }}>
+                                {m.name || m.medicineName || m}
+                              </TableCell>
+                              <TableCell>
+                                {m.dosage || m.frequency || "1-0-1"}
+                              </TableCell>
+                              <TableCell sx={{ fontWeight: 800 }}>
+                                {m.quantity || m.qty || 1}
+                              </TableCell>
+                            </TableRow>
+                          ),
+                        )
                       ) : (
                         <TableRow>
                           <TableCell colSpan={3} sx={{ color: palette.muted }}>
-                            {selectedRx.notes || selectedRx.instructions || "1x Paracetamol, 1x Amoxicillin"}
+                            {selectedRx.notes ||
+                              selectedRx.instructions ||
+                              "1x Paracetamol, 1x Amoxicillin"}
                           </TableCell>
                         </TableRow>
                       )}
@@ -1406,7 +2055,11 @@ export default function PharmacyDashboard() {
           )}
         </DialogContent>
         <DialogActions sx={{ p: 2, gap: 1 }}>
-          <Button onClick={() => setSelectedRx(null)} variant="outlined" sx={{ borderRadius: 2.5, fontWeight: 800, textTransform: "none" }}>
+          <Button
+            onClick={() => setSelectedRx(null)}
+            variant="outlined"
+            sx={{ borderRadius: 2.5, fontWeight: 800, textTransform: "none" }}
+          >
             Close
           </Button>
           <Button

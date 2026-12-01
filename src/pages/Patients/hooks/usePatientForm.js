@@ -180,7 +180,7 @@ export default function usePatientForm({
         setErrors((prev) => ({ ...prev, ...fieldErrors }));
       } else {
         const errorMsg = resp?.message || error.message || "Failed to save patient";
-        alert("Error: " + errorMsg);
+        toast.error("Error: " + errorMsg);
       }
 
       return null;

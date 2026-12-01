@@ -32,7 +32,8 @@ import {
 const fieldSx = {
   "& .MuiOutlinedInput-root": {
     borderRadius: 2,
-    backgroundColor: "#fff",
+    backgroundColor: (theme) =>
+      theme.palette.mode === "dark" ? "rgba(15, 23, 42, 0.65)" : "#fff",
   },
   "& .MuiInputLabel-root": {
     fontWeight: 650,
@@ -94,8 +95,9 @@ export default function PatientForm({ refreshPatients, switchToDirectory, editin
       elevation={0}
       sx={{
         borderRadius: 2,
-        border: "1px solid #dbe4ee",
-        background: "#fff",
+        border: 1,
+        borderColor: "divider",
+        backgroundColor: "background.paper",
         boxShadow: "0 8px 24px rgba(15,23,42,0.05)",
         overflow: "hidden",
       }}
@@ -104,8 +106,12 @@ export default function PatientForm({ refreshPatients, switchToDirectory, editin
         sx={{
           px: { xs: 2, md: 3 },
           py: 2.25,
-          borderBottom: "1px solid #dbe4ee",
-          background: "linear-gradient(135deg,#f8fbff 0%,#eef6ff 100%)",
+          borderBottom: 1,
+          borderColor: "divider",
+          background: (theme) =>
+            theme.palette.mode === "dark"
+              ? "linear-gradient(135deg, #16233d 0%, #111c33 100%)"
+              : "linear-gradient(135deg,#f8fbff 0%,#eef6ff 100%)",
         }}
       >
         <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "stretch", sm: "center" }} spacing={1.5}>
@@ -124,10 +130,10 @@ export default function PatientForm({ refreshPatients, switchToDirectory, editin
               {editingPatient ? <EditIcon /> : <PersonAddAlt1Icon />}
             </Box>
             <Box>
-              <Typography variant="h5" sx={{ fontWeight: 950, color: "#0f172a", letterSpacing: 0 }}>
+              <Typography variant="h5" sx={{ fontWeight: 950, color: "text.primary", letterSpacing: 0 }}>
                 {editingPatient ? "Update Patient" : "Register Patient"}
               </Typography>
-              <Typography variant="body2" sx={{ color: "#64748b", fontWeight: 700 }}>
+              <Typography variant="body2" sx={{ color: "text.secondary", fontWeight: 700 }}>
                 Capture demographic, contact and clinical reference details
               </Typography>
             </Box>
@@ -215,7 +221,16 @@ export default function PatientForm({ refreshPatients, switchToDirectory, editin
         </Box>
       </Box>
 
-      <Box sx={{ px: { xs: 2, md: 3 }, py: 2, borderTop: "1px solid #dbe4ee", backgroundColor: "#f8fafc" }}>
+      <Box
+        sx={{
+          px: { xs: 2, md: 3 },
+          py: 2,
+          borderTop: 1,
+          borderColor: "divider",
+          backgroundColor: (theme) =>
+            theme.palette.mode === "dark" ? "#0f192d" : "#f8fafc",
+        }}
+      >
         <Stack direction={{ xs: "column", sm: "row" }} justifyContent="flex-end" spacing={1.5}>
           <Button variant="outlined" color="inherit" onClick={resetForm} disabled={loading} startIcon={<RestartAltIcon />} sx={{ minWidth: 140, height: 42, borderRadius: 2, textTransform: "none", fontWeight: 800 }}>Cancel</Button>
           <Button variant="contained" onClick={handleSubmit} disabled={loading} startIcon={loading ? null : editingPatient ? <EditIcon /> : <PersonAddAlt1Icon />} sx={{ minWidth: 210, height: 42, borderRadius: 2, textTransform: "none", fontWeight: 900, background: "linear-gradient(135deg,#06B6D4,#1E40AF)", color: "#fff", boxShadow: "0 8px 20px rgba(6,182,212,0.25)" }}>

@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 
 import {
   Box,
@@ -28,6 +30,11 @@ import {
   Chip,
   Stack,
   IconButton,
+  Radio,
+  RadioGroup,
+  FormControl,
+  FormControlLabel,
+  CircularProgress,
 } from "@mui/material";
 
 import SearchIcon from "@mui/icons-material/Search";
@@ -54,12 +61,13 @@ import api from "../services/api";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
-import { savePharmacyBill } from "../api/pharmacyApi";
+import {
+  savePharmacyBill,
+  searchPharmacySales,
+  savePharmacyReturn,
+} from "../api/pharmacyApi";
 import { formatDate } from "../utils/dateFormatter";
 import { getMedicineLabel } from "../utils/medicineFormatter";
-
-import Snackbar from "@mui/material/Snackbar";
-import Alert from "@mui/material/Alert";
 
 import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 import KeyboardArrowLeftIcon from "@mui/icons-material/KeyboardArrowLeft";
@@ -110,6 +118,10 @@ const StatTile = ({ icon: Icon, label, value, color }) => (
 
 export default function PharmacyBilling() {
   const [tabIndex, setTabIndex] = useState(0); // 0 = Patient Billing, 1 = OTC Billing
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    crypto.randomUUID(),
+  );
 
   const [customerName, setCustomerName] = useState("");
 
@@ -132,6 +144,20 @@ export default function PharmacyBilling() {
   const [quantity, setQuantity] = useState(1);
 
   const [discount, setDiscount] = useState(0);
+
+  const [returnType, setReturnType] = useState("PATIENT");
+
+  const [returnSearch, setReturnSearch] = useState("");
+
+  const [selectedSale, setSelectedSale] = useState(null);
+
+  const [returnCart, setReturnCart] = useState([]);
+
+  const [returnReason, setReturnReason] = useState("");
+
+  const [returnPaymentMode, setReturnPaymentMode] = useState("CASH");
+
+  const [refundAmount, setRefundAmount] = useState(0);
 
   const gstPercent = 5;
 
@@ -166,20 +192,6 @@ export default function PharmacyBilling() {
   // Print preview dialog state
   const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
 
-  const [notification, setNotification] = useState({
-    open: false,
-    message: "",
-    severity: "success",
-  });
-
-  const showNotification = (message, severity = "success") => {
-    setNotification({
-      open: true,
-      message,
-      severity,
-    });
-  };
-
   // ============================================
   useEffect(() => {
     loadPatients();
@@ -199,7 +211,7 @@ export default function PharmacyBilling() {
     try {
       const res = await api.get("/api/patients");
 
-      setPatients(res.data.data || []);
+      setPatients(sortNewestFirst(res.data.data || []));
     } catch (err) {
       console.error("Patients Load Error", err);
     }
@@ -213,7 +225,7 @@ export default function PharmacyBilling() {
     try {
       const res = await api.get("/api/medicines");
 
-      setMedicines(res.data);
+      setMedicines(sortNewestFirst(res.data));
     } catch (err) {
       console.error("Medicine Load Error", err);
     }
@@ -382,7 +394,7 @@ export default function PharmacyBilling() {
 
   const handleHoldBill = () => {
     if (cart.length === 0) {
-      showNotification("Cannot hold an empty bill", "warning");
+      toast.warning("Cannot hold an empty bill");
       return;
     }
     const newHold = {
@@ -405,7 +417,7 @@ export default function PharmacyBilling() {
     const updated = [newHold, ...heldBills];
     setHeldBills(updated);
     localStorage.setItem("held_pharmacy_bills", JSON.stringify(updated));
-    showNotification("Bill placed on hold", "info");
+    toast.info("Bill placed on hold");
     clearBill();
   };
 
@@ -429,7 +441,7 @@ export default function PharmacyBilling() {
     const updated = heldBills.filter((b) => b.id !== bill.id);
     setHeldBills(updated);
     localStorage.setItem("held_pharmacy_bills", JSON.stringify(updated));
-    showNotification("Held bill restored", "success");
+    toast.success("Held bill restored");
   };
 
   // ============================================
@@ -440,7 +452,7 @@ export default function PharmacyBilling() {
     const updated = heldBills.filter((b) => b.id !== id);
     setHeldBills(updated);
     localStorage.setItem("held_pharmacy_bills", JSON.stringify(updated));
-    showNotification("Held bill deleted", "info");
+    toast.info("Held bill deleted");
   };
 
   // ============================================
@@ -469,7 +481,7 @@ export default function PharmacyBilling() {
       }
 
       if (!selected) {
-        alert("Patient not found");
+        toast.warning("Patient not found");
         return;
       }
 
@@ -483,7 +495,7 @@ export default function PharmacyBilling() {
       const visitRes = await api.get(`/api/visits/active/${selected.id}`);
 
       if (!visitRes.data || visitRes.data.length === 0) {
-        alert("No active visit found");
+        toast.warning("No active visit found");
         return;
       }
 
@@ -572,7 +584,168 @@ export default function PharmacyBilling() {
     } catch (err) {
       console.error(err);
 
-      showNotification("Failed to load patient data", "error");
+      toast.error("Failed to load patient data");
+    }
+  };
+
+  const clearReturn = () => {
+    setReturnType("PATIENT");
+    setReturnSearch("");
+    setSelectedSale(null);
+    setReturnCart([]);
+    setReturnReason("");
+    setReturnPaymentMode("CASH");
+    setRefundAmount(0);
+  };
+
+  const handleSearchSale = async () => {
+    try {
+      const rawQuery = returnSearch.trim();
+      if (!rawQuery) {
+        toast.warning("Enter invoice, PRN, or mobile to search");
+        return;
+      }
+
+      const query = rawQuery.split("|")[0].trim();
+      if (!query) {
+        toast.warning("Enter invoice, PRN, or mobile to search");
+        return;
+      }
+
+      let res;
+      try {
+        res = await searchPharmacySales(query);
+      } catch (err) {
+        console.error("Search sale API failed", err);
+        if (err.response?.status === 500) {
+          const historyRes = await api.get("/api/pharmacy/history");
+          const sales = Array.isArray(historyRes.data)
+            ? historyRes.data
+            : historyRes.data?.data || [];
+
+          const lowerQuery = query.toLowerCase();
+          const filteredSales = sales.filter((sale) => {
+            return (
+              (sale.invoiceNumber || "").toLowerCase().includes(lowerQuery) ||
+              (sale.patientName || "").toLowerCase().includes(lowerQuery) ||
+              (sale.mobile || "").includes(query) ||
+              (sale.patientCode || "").toLowerCase().includes(lowerQuery)
+            );
+          });
+
+          res = { data: filteredSales };
+        } else {
+          throw err;
+        }
+      }
+
+      if (!res.data || !Array.isArray(res.data) || res.data.length === 0) {
+        toast.warning("No sale found");
+        return;
+      }
+
+      const sale = res.data[0];
+      setSelectedSale(sale);
+      setReturnSearch(
+        `${sale.invoiceNumber} | ${sale.patientName || sale.mobile}`,
+      );
+
+      const items = await api.get(`/api/pharmacy/${sale.id}`);
+      const invoice = items.data.invoice;
+      const saleItems = items.data.items || [];
+
+      setReturnCart(
+        saleItems.map((item) => ({
+          saleItemId: item.id,
+          medicineId: item.medicineId,
+          medicineName: item.medicineName,
+          batchNo: item.batchNo || item.batchNumber || item.batch || "",
+          soldQty: item.quantity || 0,
+          returnedQty: 0,
+          maxReturnQty: item.quantity || 0,
+          unitPrice: item.unitPrice || 0,
+          gstPercent: item.gstPercent || 0,
+          subtotal: 0,
+        })),
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to search sale");
+    }
+  };
+
+  const handleReturnQtyChange = (index, value) => {
+    const qty = Math.max(0, Number(value) || 0);
+    const updated = [...returnCart];
+    const item = updated[index];
+    const allowed = item.maxReturnQty;
+
+    if (qty > allowed) {
+      toast.warning(`Maximum return quantity is ${allowed}`);
+      return;
+    }
+
+    item.returnedQty = qty;
+    item.subtotal = qty * item.unitPrice;
+    updated[index] = item;
+    setReturnCart(updated);
+  };
+
+  const calculateRefund = () => {
+    return returnCart.reduce(
+      (sum, item) => sum + Number(item.subtotal || 0),
+      0,
+    );
+  };
+
+  const handleSaveReturn = async () => {
+    if (isSubmitting) return;
+
+    if (!selectedSale) {
+      toast.warning("Search and select a sale first");
+      return;
+    }
+
+    const itemsToReturn = returnCart.filter((item) => item.returnedQty > 0);
+    if (itemsToReturn.length === 0) {
+      toast.warning("Enter return quantity for at least one item");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    const payload = {
+      saleId: selectedSale.id,
+      patientId: selectedSale.patientId || null,
+      patientName: selectedSale.patientName || "",
+      invoiceNumber: selectedSale.invoiceNumber || "",
+      mobile: selectedSale.mobile || "",
+      returnType: returnType || "PATIENT",
+      paymentMode: returnPaymentMode || "CASH",
+      reason: returnReason || "",
+      refundAmount: calculateRefund(),
+      returnDate: new Date().toISOString().slice(0, 19),
+      items: itemsToReturn.map((item) => ({
+        saleItemId: item.saleItemId,
+        medicineId: item.medicineId,
+        medicineName: item.medicineName,
+        batchNo: item.batchNo,
+        returnedQty: item.returnedQty,
+        unitPrice: item.unitPrice,
+        gstPercent: item.gstPercent,
+        subtotal: item.subtotal,
+      })),
+    };
+
+    try {
+      await savePharmacyReturn(payload);
+      toast.success("Medicine return saved");
+      clearReturn();
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to save return");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -618,12 +791,12 @@ export default function PharmacyBilling() {
     );
 
     if (!medicine) {
-      showNotification("Select Medicine", "warning");
+      toast.warning("Select Medicine");
       return;
     }
 
     if (quantity <= 0) {
-      showNotification("Invalid Quantity", "warning");
+      toast.warning("Invalid Quantity");
       return;
     }
 
@@ -632,7 +805,7 @@ export default function PharmacyBilling() {
     // ========================================
 
     if (medicine.stockQuantity < quantity) {
-      alert(`Only ${medicine.stockQuantity} stock available`);
+      toast.warning(`Only ${medicine.stockQuantity} stock available`);
       return;
     }
 
@@ -723,7 +896,7 @@ export default function PharmacyBilling() {
     // ========================================
 
     if (item.availableStock && qty > item.availableStock) {
-      alert(`Only ${item.availableStock} stock available`);
+      toast.warning(`Only ${item.availableStock} stock available`);
 
       return;
     }
@@ -781,8 +954,12 @@ export default function PharmacyBilling() {
 
   const handleTabChange = (event, newValue) => {
     setTabIndex(newValue);
-    clearBill();
     setPaymentMode("CASH");
+    if (newValue === 2) {
+      clearReturn();
+    } else {
+      clearBill();
+    }
   };
 
   // ============================================
@@ -877,29 +1054,32 @@ export default function PharmacyBilling() {
   // ============================================
 
   const handleSaveBill = async (shouldPrint = false) => {
+    if (isSubmitting) return;
+
     if (paymentMode === "SPLIT") {
       const totalPaid =
         Number(cashPaid || 0) + Number(upiPaid || 0) + Number(cardPaid || 0);
       if (Math.abs(totalPaid - finalAmount) > 0.01) {
-        showNotification(
+        toast.error(
           `Split total (₹${totalPaid.toFixed(2)}) must equal Grand Total (₹${finalAmount.toFixed(2)})`,
-          "error",
         );
         return;
       }
     }
 
+    if (tabIndex === 0 && !selectedPatient) {
+      toast.warning("Search patient first");
+      return;
+    }
+
+    if (cart.length === 0) {
+      toast.warning("Add medicines");
+      return;
+    }
+
+    setIsSubmitting(true);
+
     try {
-      if (tabIndex === 0 && !selectedPatient) {
-        showNotification("Search patient first", "warning");
-        return;
-      }
-
-      if (cart.length === 0) {
-        showNotification("Add medicines", "warning");
-        return;
-      }
-
       const payload = {
         patientId: tabIndex === 0 ? selectedPatient.id : null,
 
@@ -924,6 +1104,8 @@ export default function PharmacyBilling() {
         finalAmount,
 
         paymentMode,
+
+        idempotencyKey,
 
         cashAmount: paymentMode === "SPLIT" ? Number(cashPaid || 0) : null,
 
@@ -956,17 +1138,20 @@ export default function PharmacyBilling() {
 
       console.log("SAVE RESPONSE", response.data);
 
-      showNotification("Pharmacy Bill Saved Successfully", "success");
+      toast.success("Pharmacy Bill Saved Successfully");
 
       if (shouldPrint) {
         generatePDF(response.data);
       }
 
       clearBill();
+      setIdempotencyKey(crypto.randomUUID());
       loadStats();
     } catch (err) {
       console.error(err);
-      showNotification("Failed to save pharmacy bill", "error");
+      toast.error("Failed to save pharmacy bill");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1308,37 +1493,56 @@ export default function PharmacyBilling() {
   return (
     <Box
       sx={{
-        p: 2,
-        background: "#f8fafc",
+        p: { xs: 1.5, sm: 2.5 },
+        background: (theme) =>
+          theme.palette.mode === "dark" ? "transparent" : "#f8fafc",
         minHeight: "100vh",
       }}
     >
       {/* TABS FOR BILLING MODE ALIGNED TO THE LEFT */}
-      <Box sx={{ display: "flex", justifyContent: "flex-start", mb: 2 }}>
+      <Paper
+        elevation={0}
+        sx={{
+          px: 1.5,
+          pt: 0.5,
+          mb: 2.5,
+          borderRadius: "14px",
+          bgcolor: "background.paper",
+          border: "1px solid",
+          borderColor: "divider",
+          display: "inline-flex",
+          maxWidth: "100%",
+        }}
+      >
         <Tabs
           value={tabIndex}
           onChange={handleTabChange}
+          variant="scrollable"
+          scrollButtons="auto"
           sx={{
+            minHeight: 46,
             "& .MuiTab-root": {
               textTransform: "none",
               fontWeight: 700,
-              fontSize: "1rem",
-              color: "#64748B",
+              fontSize: "0.95rem",
+              minHeight: 46,
+              color: "text.secondary",
             },
             "& .Mui-selected": {
-              color: "#1E40AF !important",
+              color: "primary.main",
             },
             "& .MuiTabs-indicator": {
-              backgroundColor: "#1E40AF",
+              backgroundColor: "primary.main",
               height: "3px",
-              borderRadius: "3px",
+              borderRadius: "3px 3px 0 0",
             },
           }}
         >
           <Tab label="Patient Pharmacy" />
           <Tab label="OTC Billing" />
+          <Tab label="Medicine Return" />
         </Tabs>
-      </Box>
+      </Paper>
 
       <Box
         sx={{
@@ -1399,10 +1603,15 @@ export default function PharmacyBilling() {
                   }
                   noOptionsText="No matching patient"
                   sx={{
-                    width: 320,
+                    width: { xs: "100%", sm: 320 },
                     "& .MuiOutlinedInput-root": {
                       backgroundColor: "#fff",
+                      color: "#0f172a",
                       borderRadius: "12px",
+                    },
+                    "& .MuiInputBase-input::placeholder": {
+                      color: "#64748b",
+                      opacity: 1,
                     },
                   }}
                   renderInput={(params) => (
@@ -1490,9 +1699,10 @@ export default function PharmacyBilling() {
                 p: 2.5,
                 mb: 3,
                 borderRadius: "18px",
-                background: "linear-gradient(135deg, #0F172A 0%, #1E293B 100%)",
+                background:
+                  "linear-gradient(135deg, #1E40AF 0%, #2563EB 50%, #06B6D4 100%)",
                 color: "#fff",
-                boxShadow: "0 10px 30px rgba(15, 23, 42, 0.25)",
+                boxShadow: "0 10px 30px rgba(30, 64, 175, 0.25)",
               }}
             >
               <Box
@@ -1505,68 +1715,69 @@ export default function PharmacyBilling() {
                 <Typography
                   variant="h6"
                   fontWeight={700}
-                  sx={{ color: "#38BDF8" }}
+                  sx={{ color: "#fff" }}
                 >
                   Over-the-Counter (OTC) Billing
                 </Typography>
-                <Typography variant="body2" sx={{ color: "#94A3B8", mb: 0.5 }}>
+                <Typography
+                  variant="body2"
+                  sx={{ color: "rgba(255, 255, 255, 0.85)", mb: 0.5 }}
+                >
                   Enter walk-in customer details below. No Patient ID or visit
                   registration is required.
                 </Typography>
                 <Box
                   sx={{
                     display: "flex",
-                    gap: 3,
+                    gap: 2,
                     flexWrap: "wrap",
                     alignItems: "center",
                   }}
                 >
                   <TextField
                     size="small"
-                    label="Customer Name"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Walk-in Customer"
+                    placeholder="Customer Name (Walk-in)"
                     sx={{
-                      width: 280,
+                      width: { xs: "100%", sm: 280 },
                       "& .MuiOutlinedInput-root": {
-                        backgroundColor: "rgba(255, 255, 255, 0.05)",
-                        color: "#fff",
+                        backgroundColor: "#fff",
+                        color: "#0f172a",
                         borderRadius: "12px",
-                        "& fieldset": {
-                          borderColor: "rgba(255, 255, 255, 0.2)",
-                        },
+                        "& fieldset": { borderColor: "transparent" },
                         "&:hover fieldset": {
-                          borderColor: "rgba(255, 255, 255, 0.4)",
+                          borderColor: "rgba(255, 255, 255, 0.6)",
                         },
-                        "&.Mui-focused fieldset": { borderColor: "#38BDF8" },
+                        "&.Mui-focused fieldset": { borderColor: "#fff" },
                       },
-                      "& .MuiInputLabel-root": { color: "#94A3B8" },
-                      "& .MuiInputLabel-root.Mui-focused": { color: "#38BDF8" },
+                      "& .MuiInputBase-input::placeholder": {
+                        color: "#64748b",
+                        opacity: 1,
+                      },
                     }}
                   />
                   <TextField
                     size="small"
-                    label="Mobile Number"
                     value={customerMobile}
                     onChange={(e) => setCustomerMobile(e.target.value)}
-                    placeholder="N/A"
+                    placeholder="Mobile Number"
                     sx={{
-                      width: 220,
+                      width: { xs: "100%", sm: 220 },
                       "& .MuiOutlinedInput-root": {
-                        backgroundColor: "rgba(255, 255, 255, 0.05)",
-                        color: "#fff",
+                        backgroundColor: "#fff",
+                        color: "#0f172a",
                         borderRadius: "12px",
-                        "& fieldset": {
-                          borderColor: "rgba(255, 255, 255, 0.2)",
-                        },
+                        "& fieldset": { borderColor: "transparent" },
                         "&:hover fieldset": {
-                          borderColor: "rgba(255, 255, 255, 0.4)",
+                          borderColor: "rgba(255, 255, 255, 0.6)",
                         },
-                        "&.Mui-focused fieldset": { borderColor: "#38BDF8" },
+                        "&.Mui-focused fieldset": { borderColor: "#fff" },
                       },
-                      "& .MuiInputLabel-root": { color: "#94A3B8" },
-                      "& .MuiInputLabel-root.Mui-focused": { color: "#38BDF8" },
+                      "& .MuiInputBase-input::placeholder": {
+                        color: "#64748b",
+                        opacity: 1,
+                      },
                     }}
                   />
                 </Box>
@@ -1575,533 +1786,833 @@ export default function PharmacyBilling() {
           )}
 
           {/* ===================================== */}
-          {/* MAIN CARD */}
+          {/* MEDICINE RETURN CARD */}
           {/* ===================================== */}
-          <Paper
-            sx={{
-              p: 3,
-              borderRadius: 4,
-              background: "rgba(255,255,255,0.80)",
-              backdropFilter: "blur(12px)",
-              border: "1px solid rgba(255,255,255,0.4)",
-              boxShadow: "0 8px 32px rgba(15,23,42,0.08)",
-            }}
-          >
-            <Card sx={{ borderRadius: 4 }}>
-              <CardContent>
-                <Divider sx={{ mb: 3 }} />
+          {tabIndex === 2 && (
+            <Paper
+              elevation={0}
+              sx={{
+                p: { xs: 2, sm: 3 },
+                mb: 3,
+                borderRadius: "16px",
+                bgcolor: "background.paper",
+                border: "1px solid",
+                borderColor: "divider",
+                boxShadow: (theme) =>
+                  theme.palette.mode === "dark"
+                    ? "0 8px 28px rgba(0,0,0,0.3)"
+                    : "0 8px 28px rgba(15,23,42,0.06)",
+              }}
+            >
+              <Typography variant="h6" fontWeight={700} mb={2}>
+                Medicine Return
+              </Typography>
 
-                {/* ================================= */}
-                {/* ADD MEDICINE */}
-                {/* ================================= */}
-                <Box
+              <Box
+                sx={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 2,
+                  alignItems: "center",
+                  mb: 3,
+                }}
+              >
+                <FormControl>
+                  <RadioGroup
+                    row
+                    value={returnType}
+                    onChange={(e) => setReturnType(e.target.value)}
+                  >
+                    <FormControlLabel
+                      value="PATIENT"
+                      control={<Radio />}
+                      label="Patient Return"
+                    />
+                    <FormControlLabel
+                      value="OTC"
+                      control={<Radio />}
+                      label="OTC Return"
+                    />
+                  </RadioGroup>
+                </FormControl>
+
+                <TextField
+                  size="small"
+                  label="Patient PRN / Invoice No / Mobile"
+                  value={returnSearch}
+                  onChange={(e) => setReturnSearch(e.target.value)}
+                  placeholder="Enter invoice, PRN or mobile"
                   sx={{
-                    display: "flex",
-                    gap: 2,
-                    flexWrap: "wrap",
-                    mb: 3,
-                    alignItems: "center",
+                    flex: 1,
+                    minWidth: { xs: "100%", sm: 260 },
+                    "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+                  }}
+                />
+
+                <Button
+                  variant="contained"
+                  startIcon={<SearchIcon />}
+                  onClick={handleSearchSale}
+                  sx={{
+                    textTransform: "none",
+                    fontWeight: 700,
+                    borderRadius: "12px",
+                    px: 2.5,
+                    height: 40,
                   }}
                 >
-                  <TextField
-                    select
-                    size="small"
-                    label="Search by"
-                    value={searchBy}
-                    onChange={(e) => setSearchBy(e.target.value)}
-                    sx={{
-                      minWidth: 140,
-                      "& .MuiOutlinedInput-root": { borderRadius: "12px" },
-                    }}
-                  >
-                    <MenuItem value="name">Name</MenuItem>
-                    <MenuItem value="barcode">Barcode</MenuItem>
-                    <MenuItem value="batch">Batch</MenuItem>
-                    <MenuItem value="genericName">Generic Name</MenuItem>
-                  </TextField>
+                  Search
+                </Button>
+              </Box>
 
-                  <Autocomplete
-                    disableClearable
-                    filterSelectedOptions
-                    options={medicines}
-                    value={
-                      medicines.find(
-                        (m) => String(m.id) === String(selectedMedicineId),
-                      ) || null
-                    }
-                    onChange={(event, value) =>
-                      setSelectedMedicineId(value?.id || "")
-                    }
-                    filterOptions={filterMedicineOptions}
-                    getOptionLabel={(o) => getMedicineOptionLabel(o) || ""}
-                    noOptionsText="Type to search medicine"
-                    sx={{
-                      minWidth: 300,
-                      flexGrow: 1,
-                      "& .MuiOutlinedInput-root": { borderRadius: "12px" },
-                    }}
-                    ListboxProps={{
-                      sx: {
-                        maxHeight: 320,
-                      },
-                    }}
-                    renderOption={(props, option) => (
-                      <Box
-                        component="li"
-                        {...props}
-                        sx={{
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "flex-start",
-                          py: 1,
-                          borderBottom: "1px solid #F1F5F9",
-                        }}
-                      >
-                        <Typography
-                          variant="body1"
-                          fontWeight={700}
-                          color="#0F172A"
-                        >
-                          {getMedicineLabel(option)}
-                          {option.genericName && (
-                            <Typography
-                              variant="caption"
-                              sx={{
-                                ml: 1,
-                                color: "#64748B",
-                                fontStyle: "italic",
-                              }}
-                            >
-                              ({option.genericName})
-                            </Typography>
-                          )}
-                        </Typography>
-                        <Box
-                          sx={{
-                            display: "flex",
-                            gap: 1,
-                            mt: 0.5,
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <Chip
-                            size="small"
-                            label={`MRP: ₹${option.price || 0}`}
-                            sx={{
-                              bgcolor: "#EFF6FF",
-                              color: "#1D4ED8",
-                              fontWeight: 600,
-                              height: 20,
-                            }}
-                          />
-                          <Chip
-                            size="small"
-                            label={`Stock: ${option.stockQuantity || 0}`}
-                            color={
-                              option.stockQuantity <= 10 ? "error" : "success"
-                            }
-                            variant="outlined"
-                            sx={{ fontWeight: 600, height: 20 }}
-                          />
-                          {option.batchNo && (
-                            <Chip
-                              size="small"
-                              label={`Batch: ${option.batchNo}`}
-                              sx={{
-                                bgcolor: "#F8FAFC",
-                                color: "#475569",
-                                fontWeight: 600,
-                                height: 20,
-                              }}
-                            />
-                          )}
-                          {option.expiryDate && (
-                            <Chip
-                              size="small"
-                              label={`Exp: ${formatExpiryShort(option.expiryDate)}`}
-                              sx={{
-                                bgcolor: "#FEF2F2",
-                                color: "#B91C1C",
-                                fontWeight: 600,
-                                height: 20,
-                              }}
-                            />
-                          )}
-                        </Box>
-                      </Box>
-                    )}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        label="Search Medicine"
-                        placeholder="Type medicine name, batch, barcode or generic"
-                      />
-                    )}
-                  />
+              {selectedSale && (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: 2,
+                    mb: 3,
+                    borderRadius: "14px",
+                    bgcolor: "action.hover",
+                    border: "1px solid",
+                    borderColor: "divider",
+                  }}
+                >
+                  <Grid container spacing={2}>
+                    <Grid size={{ xs: 12, sm: 4 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        Name
+                      </Typography>
+                      <Typography fontWeight={700}>
+                        {selectedSale.patientName || "-"}
+                      </Typography>
+                    </Grid>
+                    <Grid size={{ xs: 12, sm: 4 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        Invoice
+                      </Typography>
+                      <Typography fontWeight={700}>
+                        {selectedSale.invoiceNumber || "-"}
+                      </Typography>
+                    </Grid>
+                    <Grid size={{ xs: 12, sm: 4 }}>
+                      <Typography variant="subtitle2" color="text.secondary">
+                        Date
+                      </Typography>
+                      <Typography fontWeight={700}>
+                        {selectedSale.saleDate
+                          ? new Date(selectedSale.saleDate).toLocaleDateString(
+                              "en-IN",
+                            )
+                          : "-"}
+                      </Typography>
+                    </Grid>
+                  </Grid>
+                </Paper>
+              )}
 
-                  <TextField
-                    type="number"
-                    label="Quantity"
-                    value={quantity}
-                    onChange={(e) => setQuantity(Number(e.target.value))}
+              <TableContainer
+                component={Paper}
+                elevation={0}
+                sx={{
+                  mb: 3,
+                  borderRadius: "14px",
+                  overflow: "hidden",
+                  border: "1px solid",
+                  borderColor: "divider",
+                }}
+              >
+                <Table>
+                  <TableHead
                     sx={{
-                      width: 100,
-                      "& .MuiOutlinedInput-root": { borderRadius: "12px" },
-                    }}
-                  />
-
-                  <Button
-                    variant="contained"
-                    startIcon={<AddCircleIcon />}
-                    onClick={handleAddMedicine}
-                    sx={{
-                      height: 48,
-                      px: 3,
-                      borderRadius: "12px",
-                      textTransform: "none",
-                      fontWeight: 700,
-                      background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
-                      color: "#fff",
-                      boxShadow: "0 8px 24px rgba(30,64,175,0.2)",
-                      "&:hover": {
-                        background: "linear-gradient(135deg, #1D4ED8, #0891B2)",
+                      "& .MuiTableCell-root": {
+                        color: "#fff",
+                        fontWeight: 700,
+                        fontSize: "0.9rem",
+                        background: "transparent",
+                        borderBottom: "none",
                       },
                     }}
                   >
-                    Add
-                  </Button>
-                </Box>
-
-                {/* ================================= */}
-                {/* TABLE */}
-                {/* ================================= */}
-                <TableContainer component={Paper}>
-                  <Table>
-                    <TableHead
+                    <TableRow
                       sx={{
-                        "& .MuiTableCell-root": {
-                          color: "#fff",
-                          fontWeight: 700,
-                          fontSize: "0.95rem",
-                          background: "linear-gradient(90deg,#1E40AF,#3B82F6)",
-                        },
+                        background: "linear-gradient(90deg,#1E40AF,#3B82F6)",
                       }}
                     >
-                      <TableRow
-                        sx={{
-                          background: "linear-gradient(90deg,#1E40AF,#2563EB)",
-                        }}
-                      >
-                        <TableCell>SI No</TableCell>
-                        <TableCell>Medicine</TableCell>
-                        <TableCell>Batch/Expiry</TableCell>
-                        <TableCell>Qty</TableCell>
-                        <TableCell>Price</TableCell>
-                        <TableCell>GST</TableCell>
-                        <TableCell>Subtotal</TableCell>
-                        <TableCell>Action</TableCell>
+                      <TableCell>Medicine</TableCell>
+                      <TableCell>Batch</TableCell>
+                      <TableCell>Sold Qty</TableCell>
+                      <TableCell>Return Qty</TableCell>
+                      <TableCell>Price</TableCell>
+                      <TableCell>Amount</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {returnCart.map((item, index) => (
+                      <TableRow key={index}>
+                        <TableCell>{item.medicineName}</TableCell>
+                        <TableCell>{item.batchNo || "-"}</TableCell>
+                        <TableCell>{item.maxReturnQty}</TableCell>
+                        <TableCell>
+                          <TextField
+                            size="small"
+                            type="number"
+                            value={item.returnedQty}
+                            onChange={(e) =>
+                              handleReturnQtyChange(index, e.target.value)
+                            }
+                            sx={{ width: 100 }}
+                            inputProps={{ min: 0, max: item.maxReturnQty }}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          ₹{item.unitPrice?.toFixed(2) || "0.00"}
+                        </TableCell>
+                        <TableCell>
+                          ₹{item.subtotal?.toFixed(2) || "0.00"}
+                        </TableCell>
                       </TableRow>
-                    </TableHead>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
 
-                    <TableBody>
-                      {cart.map((item, index) => (
-                        <TableRow key={index}>
-                          <TableCell>{index + 1}</TableCell>
-                          <TableCell>
-                            {getMedicineLabel(item) || item.medicineName}
-                          </TableCell>
-                          <TableCell>
-                            <Typography variant="body2">
-                              {item.batchNo}
-                            </Typography>
-                            <Typography variant="caption">
-                              Exp :{formatExpiryDate(item.expiryDate)}
-                            </Typography>
-                          </TableCell>
-                          <TableCell>
-                            <TextField
-                              size="small"
-                              type="number"
-                              value={item.quantity}
-                              onChange={(e) =>
-                                handleQuantityChange(index, e.target.value)
-                              }
-                              sx={{ width: 80 }}
-                            />
-                          </TableCell>
-                          <TableCell>₹{item.unitPrice.toFixed(2)}</TableCell>
-                          <TableCell>{item.gstPercent}%</TableCell>
-                          <TableCell>
-                            ₹{(item.quantity * item.unitPrice).toFixed(2)}
-                          </TableCell>
-                          <TableCell>
-                            <Button
-                              color="error"
-                              onClick={() => removeItem(index)}
-                            >
-                              Remove
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-
-                {/* ================================= */}
-                {/* TOTALS */}
-                {/* ================================= */}
-                <Box
-                  sx={{
-                    mt: 3,
-                    display: "flex",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: 2,
-                  }}
-                >
+              <Grid container spacing={2} sx={{ mb: 3 }}>
+                <Grid item xs={12} md={6}>
                   <TextField
-                    label="Discount"
-                    type="number"
-                    value={discount}
-                    onChange={handleDiscountChange}
+                    fullWidth
+                    label="Reason"
+                    value={returnReason}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    placeholder="Expired medicine, damaged, other"
                   />
-
+                </Grid>
+                <Grid item xs={12} md={6}>
                   <TextField
+                    fullWidth
                     select
-                    sx={{ minWidth: 200 }}
-                    label="Payment Mode"
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value)}
+                    label="Refund Mode"
+                    value={returnPaymentMode}
+                    onChange={(e) => setReturnPaymentMode(e.target.value)}
                   >
                     <MenuItem value="CASH">Cash</MenuItem>
                     <MenuItem value="UPI">UPI</MenuItem>
                     <MenuItem value="CARD">Card</MenuItem>
-                    <MenuItem value="SPLIT">Split Payment</MenuItem>
-                    {tabIndex === 0 && (
-                      <MenuItem value="INSURANCE">Insurance</MenuItem>
-                    )}
                   </TextField>
+                </Grid>
+              </Grid>
 
-                  <Box>
-                    <Typography>Subtotal : ₹{subtotal.toFixed(2)}</Typography>
-                    <Typography>GST : ₹{gstAmount.toFixed(2)}</Typography>
-                    <Typography
-                      variant="h6"
+              <Box
+                sx={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  gap: 2,
+                  alignItems: "center",
+                }}
+              >
+                <Typography variant="h6" fontWeight={700}>
+                  Refund Amount : ₹{calculateRefund().toFixed(2)}
+                </Typography>
+                <Button
+                  variant="contained"
+                  color="primary"
+                  onClick={handleSaveReturn}
+                  sx={{ textTransform: "none", fontWeight: 700 }}
+                >
+                  Return Medicine
+                </Button>
+              </Box>
+            </Paper>
+          )}
+
+          {tabIndex !== 2 && (
+            <Paper
+              elevation={0}
+              sx={{
+                p: { xs: 2, sm: 3 },
+                borderRadius: "16px",
+                bgcolor: "background.paper",
+                border: "1px solid",
+                borderColor: "divider",
+                boxShadow: (theme) =>
+                  theme.palette.mode === "dark"
+                    ? "0 8px 28px rgba(0,0,0,0.3)"
+                    : "0 8px 28px rgba(15,23,42,0.06)",
+              }}
+            >
+                  {/* ================================= */}
+                  {/* ADD MEDICINE */}
+                  {/* ================================= */}
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 2,
+                      flexWrap: "wrap",
+                      mb: 3,
+                      alignItems: "center",
+                    }}
+                  >
+                    <TextField
+                      select
+                      size="small"
+                      label="Search by"
+                      value={searchBy}
+                      onChange={(e) => setSearchBy(e.target.value)}
                       sx={{
-                        color: "#1E40AF",
-                        fontWeight: 700,
+                        minWidth: 140,
+                        "& .MuiOutlinedInput-root": { borderRadius: "12px" },
                       }}
                     >
-                      Grand Total : ₹{finalAmount.toFixed(2)}
-                    </Typography>
-                  </Box>
-                </Box>
+                      <MenuItem value="name">Name</MenuItem>
+                      <MenuItem value="barcode">Barcode</MenuItem>
+                      <MenuItem value="batch">Batch</MenuItem>
+                      <MenuItem value="genericName">Generic Name</MenuItem>
+                    </TextField>
 
-                {/* SPLIT BREAKDOWN INPUTS */}
-                {paymentMode === "SPLIT" && (
+                    <Autocomplete
+                      disableClearable
+                      filterSelectedOptions
+                      options={medicines}
+                      value={
+                        medicines.find(
+                          (m) => String(m.id) === String(selectedMedicineId),
+                        ) || null
+                      }
+                      onChange={(event, value) =>
+                        setSelectedMedicineId(value?.id || "")
+                      }
+                      filterOptions={filterMedicineOptions}
+                      getOptionLabel={(o) => getMedicineOptionLabel(o) || ""}
+                      noOptionsText="Type to search medicine"
+                      sx={{
+                        minWidth: 300,
+                        flexGrow: 1,
+                        "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+                      }}
+                      ListboxProps={{
+                        sx: {
+                          maxHeight: 320,
+                        },
+                      }}
+                      renderOption={(props, option) => (
+                        <Box
+                          component="li"
+                          {...props}
+                          sx={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "flex-start",
+                            py: 1,
+                            borderBottom: "1px solid #F1F5F9",
+                          }}
+                        >
+                          <Typography
+                            variant="body1"
+                            fontWeight={700}
+                            color="#0F172A"
+                          >
+                            {getMedicineLabel(option)}
+                            {option.genericName && (
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  ml: 1,
+                                  color: "#64748B",
+                                  fontStyle: "italic",
+                                }}
+                              >
+                                ({option.genericName})
+                              </Typography>
+                            )}
+                          </Typography>
+                          <Box
+                            sx={{
+                              display: "flex",
+                              gap: 1,
+                              mt: 0.5,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <Chip
+                              size="small"
+                              label={`MRP: ₹${option.price || 0}`}
+                              sx={{
+                                bgcolor: "#EFF6FF",
+                                color: "#1D4ED8",
+                                fontWeight: 600,
+                                height: 20,
+                              }}
+                            />
+                            <Chip
+                              size="small"
+                              label={`Stock: ${option.stockQuantity || 0}`}
+                              color={
+                                option.stockQuantity <= 10 ? "error" : "success"
+                              }
+                              variant="outlined"
+                              sx={{ fontWeight: 600, height: 20 }}
+                            />
+                            {option.batchNo && (
+                              <Chip
+                                size="small"
+                                label={`Batch: ${option.batchNo}`}
+                                sx={{
+                                  bgcolor: "#F8FAFC",
+                                  color: "#475569",
+                                  fontWeight: 600,
+                                  height: 20,
+                                }}
+                              />
+                            )}
+                            {option.expiryDate && (
+                              <Chip
+                                size="small"
+                                label={`Exp: ${formatExpiryShort(option.expiryDate)}`}
+                                sx={{
+                                  bgcolor: "#FEF2F2",
+                                  color: "#B91C1C",
+                                  fontWeight: 600,
+                                  height: 20,
+                                }}
+                              />
+                            )}
+                          </Box>
+                        </Box>
+                      )}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="Search Medicine"
+                          placeholder="Type medicine name, batch, barcode or generic"
+                        />
+                      )}
+                    />
+
+                    <TextField
+                      type="number"
+                      label="Quantity"
+                      value={quantity}
+                      onChange={(e) => setQuantity(Number(e.target.value))}
+                      sx={{
+                        width: 100,
+                        "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+                      }}
+                    />
+
+                    <Button
+                      variant="contained"
+                      startIcon={<AddCircleIcon />}
+                      onClick={handleAddMedicine}
+                      sx={{
+                        height: 48,
+                        px: 3,
+                        borderRadius: "12px",
+                        textTransform: "none",
+                        fontWeight: 700,
+                        background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
+                        color: "#fff",
+                        boxShadow: "0 8px 24px rgba(30,64,175,0.2)",
+                        "&:hover": {
+                          background:
+                            "linear-gradient(135deg, #1D4ED8, #0891B2)",
+                        },
+                      }}
+                    >
+                      Add
+                    </Button>
+                  </Box>
+
+                  {/* ================================= */}
+                  {/* TABLE */}
+                  {/* ================================= */}
+                  <TableContainer
+                    component={Paper}
+                    elevation={0}
+                    sx={{
+                      borderRadius: "14px",
+                      overflow: "hidden",
+                      border: "1px solid",
+                      borderColor: "divider",
+                    }}
+                  >
+                    <Table>
+                      <TableHead
+                        sx={{
+                          "& .MuiTableCell-root": {
+                            color: "#fff",
+                            fontWeight: 700,
+                            fontSize: "0.92rem",
+                            background: "transparent",
+                            borderBottom: "none",
+                          },
+                        }}
+                      >
+                        <TableRow
+                          sx={{
+                            background:
+                              "linear-gradient(90deg,#1E40AF,#2563EB)",
+                          }}
+                        >
+                          <TableCell>SI No</TableCell>
+                          <TableCell>Medicine</TableCell>
+                          <TableCell>Batch/Expiry</TableCell>
+                          <TableCell>Qty</TableCell>
+                          <TableCell>Price</TableCell>
+                          <TableCell>GST</TableCell>
+                          <TableCell>Subtotal</TableCell>
+                          <TableCell>Action</TableCell>
+                        </TableRow>
+                      </TableHead>
+
+                      <TableBody>
+                        {cart.map((item, index) => (
+                          <TableRow key={index}>
+                            <TableCell>{index + 1}</TableCell>
+                            <TableCell>
+                              {getMedicineLabel(item) || item.medicineName}
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="body2">
+                                {item.batchNo}
+                              </Typography>
+                              <Typography variant="caption">
+                                Exp :{formatExpiryDate(item.expiryDate)}
+                              </Typography>
+                            </TableCell>
+                            <TableCell>
+                              <TextField
+                                size="small"
+                                type="number"
+                                value={item.quantity}
+                                onChange={(e) =>
+                                  handleQuantityChange(index, e.target.value)
+                                }
+                                sx={{ width: 80 }}
+                              />
+                            </TableCell>
+                            <TableCell>₹{item.unitPrice.toFixed(2)}</TableCell>
+                            <TableCell>{item.gstPercent}%</TableCell>
+                            <TableCell>
+                              ₹{(item.quantity * item.unitPrice).toFixed(2)}
+                            </TableCell>
+                            <TableCell>
+                              <Button
+                                color="error"
+                                onClick={() => removeItem(index)}
+                              >
+                                Remove
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+
+                  {/* ================================= */}
+                  {/* TOTALS */}
+                  {/* ================================= */}
                   <Box
                     sx={{
                       mt: 3,
-                      p: 2.5,
-                      borderRadius: "14px",
-                      bgcolor: "#F8FAFC",
-                      border: "1px solid #E2E8F0",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: 2,
                     }}
                   >
-                    <Typography
-                      variant="subtitle2"
-                      fontWeight={700}
-                      color="#1E293B"
-                      sx={{ mb: 2 }}
+                    <TextField
+                      label="Discount"
+                      type="number"
+                      value={discount}
+                      onChange={handleDiscountChange}
+                    />
+
+                    <TextField
+                      select
+                      sx={{ minWidth: 200 }}
+                      label="Payment Mode"
+                      value={paymentMode}
+                      onChange={(e) => setPaymentMode(e.target.value)}
                     >
-                      Split Payment Breakdown
-                    </Typography>
-                    <Grid container spacing={3}>
-                      <Grid item xs={12} sm={4}>
-                        <TextField
-                          fullWidth
-                          label="Cash Paid (₹)"
-                          type="number"
-                          value={cashPaid}
-                          onChange={(e) => setCashPaid(e.target.value)}
-                          placeholder="0.00"
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={4}>
-                        <TextField
-                          fullWidth
-                          label="UPI Paid (₹)"
-                          type="number"
-                          value={upiPaid}
-                          onChange={(e) => setUpiPaid(e.target.value)}
-                          placeholder="0.00"
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={4}>
-                        <TextField
-                          fullWidth
-                          label="Card Paid (₹)"
-                          type="number"
-                          value={cardPaid}
-                          onChange={(e) => setCardPaid(e.target.value)}
-                          placeholder="0.00"
-                        />
-                      </Grid>
-                    </Grid>
-                    <Box
-                      display="flex"
-                      justifyContent="space-between"
-                      sx={{ mt: 2, px: 0.5 }}
-                    >
-                      <Typography variant="caption" color="text.secondary">
-                        Split Total: ₹
-                        {(
-                          Number(cashPaid || 0) +
-                          Number(upiPaid || 0) +
-                          Number(cardPaid || 0)
-                        ).toFixed(2)}
-                      </Typography>
+                      <MenuItem value="CASH">Cash</MenuItem>
+                      <MenuItem value="UPI">UPI</MenuItem>
+                      <MenuItem value="CARD">Card</MenuItem>
+                      <MenuItem value="SPLIT">Split Payment</MenuItem>
+                      {tabIndex === 0 && (
+                        <MenuItem value="INSURANCE">Insurance</MenuItem>
+                      )}
+                    </TextField>
+
+                    <Box>
+                      <Typography>Subtotal : ₹{subtotal.toFixed(2)}</Typography>
+                      <Typography>GST : ₹{gstAmount.toFixed(2)}</Typography>
                       <Typography
-                        variant="caption"
+                        variant="h6"
+                        sx={{
+                          color: "primary.main",
+                          fontWeight: 700,
+                        }}
+                      >
+                        Grand Total : ₹{finalAmount.toFixed(2)}
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  {/* SPLIT BREAKDOWN INPUTS */}
+                  {paymentMode === "SPLIT" && (
+                    <Box
+                      sx={{
+                        mt: 3,
+                        p: 2.5,
+                        borderRadius: "14px",
+                        bgcolor: "action.hover",
+                        border: "1px solid",
+                        borderColor: "divider",
+                      }}
+                    >
+                      <Typography
+                        variant="subtitle2"
                         fontWeight={700}
-                        color={
-                          Math.abs(
+                        color="text.primary"
+                        sx={{ mb: 2 }}
+                      >
+                        Split Payment Breakdown
+                      </Typography>
+                      <Grid container spacing={3}>
+                        <Grid item xs={12} sm={4}>
+                          <TextField
+                            fullWidth
+                            label="Cash Paid (₹)"
+                            type="number"
+                            value={cashPaid}
+                            onChange={(e) => setCashPaid(e.target.value)}
+                            placeholder="0.00"
+                          />
+                        </Grid>
+                        <Grid item xs={12} sm={4}>
+                          <TextField
+                            fullWidth
+                            label="UPI Paid (₹)"
+                            type="number"
+                            value={upiPaid}
+                            onChange={(e) => setUpiPaid(e.target.value)}
+                            placeholder="0.00"
+                          />
+                        </Grid>
+                        <Grid item xs={12} sm={4}>
+                          <TextField
+                            fullWidth
+                            label="Card Paid (₹)"
+                            type="number"
+                            value={cardPaid}
+                            onChange={(e) => setCardPaid(e.target.value)}
+                            placeholder="0.00"
+                          />
+                        </Grid>
+                      </Grid>
+                      <Box
+                        display="flex"
+                        justifyContent="space-between"
+                        sx={{ mt: 2, px: 0.5 }}
+                      >
+                        <Typography variant="caption" color="text.secondary">
+                          Split Total: ₹
+                          {(
+                            Number(cashPaid || 0) +
+                            Number(upiPaid || 0) +
+                            Number(cardPaid || 0)
+                          ).toFixed(2)}
+                        </Typography>
+                        <Typography
+                          variant="caption"
+                          fontWeight={700}
+                          color={
+                            Math.abs(
+                              Number(cashPaid || 0) +
+                                Number(upiPaid || 0) +
+                                Number(cardPaid || 0) -
+                                finalAmount,
+                            ) < 0.01
+                              ? "success.main"
+                              : "error.main"
+                          }
+                        >
+                          {Math.abs(
                             Number(cashPaid || 0) +
                               Number(upiPaid || 0) +
                               Number(cardPaid || 0) -
                               finalAmount,
                           ) < 0.01
-                            ? "success.main"
-                            : "error.main"
-                        }
+                            ? "✓ Fully Allocated"
+                            : `Remaining: ₹${(finalAmount - (Number(cashPaid || 0) + Number(upiPaid || 0) + Number(cardPaid || 0))).toFixed(2)}`}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  )}
+
+                  {/* ================================= */}
+                  {/* ACTION BUTTONS */}
+                  {/* ================================= */}
+                  <Box
+                    sx={{
+                      mt: 4,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 2,
+                    }}
+                  >
+                    <Box display="flex" gap={1.5}>
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        startIcon={<CancelIcon />}
+                        onClick={clearBill}
+                        sx={{
+                          borderRadius: "12px",
+                          textTransform: "none",
+                          fontWeight: 700,
+                        }}
                       >
-                        {Math.abs(
-                          Number(cashPaid || 0) +
-                            Number(upiPaid || 0) +
-                            Number(cardPaid || 0) -
-                            finalAmount,
-                        ) < 0.01
-                          ? "✓ Fully Allocated"
-                          : `Remaining: ₹${(finalAmount - (Number(cashPaid || 0) + Number(upiPaid || 0) + Number(cardPaid || 0))).toFixed(2)}`}
-                      </Typography>
+                        Cancel / Clear
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        startIcon={<PauseIcon />}
+                        onClick={handleHoldBill}
+                        sx={{
+                          borderRadius: "12px",
+                          textTransform: "none",
+                          fontWeight: 700,
+                          borderColor: "#64748B",
+                          color: "#64748B",
+                          "&:hover": {
+                            borderColor: "#475569",
+                            background: "#F8FAFC",
+                          },
+                        }}
+                      >
+                        Hold Bill
+                      </Button>
+                    </Box>
+
+                    <Box display="flex" gap={2} flexWrap="wrap">
+                      {tabIndex !== 2 && (
+                        <>
+                          <Button
+                            variant="contained"
+                            startIcon={<SearchIcon />}
+                            onClick={() => setPrintPreviewOpen(true)}
+                            sx={{
+                              height: 44,
+                              borderRadius: "12px",
+                              textTransform: "none",
+                              fontWeight: 700,
+                              background:
+                                "linear-gradient(135deg, #F59E0B, #D97706)",
+                              boxShadow: "0 4px 12px rgba(245,158,11,0.2)",
+                              "&:hover": {
+                                background:
+                                  "linear-gradient(135deg, #D97706, #B45309)",
+                              },
+                            }}
+                          >
+                            Print Preview
+                          </Button>
+
+                          <Button
+                            variant="contained"
+                            disabled={isSubmitting}
+                            startIcon={
+                              isSubmitting ? (
+                                <CircularProgress size={20} color="inherit" />
+                              ) : (
+                                <SaveIcon />
+                              )
+                            }
+                            onClick={() => handleSaveBill(false)}
+                            sx={{
+                              height: 44,
+                              borderRadius: "12px",
+                              textTransform: "none",
+                              fontWeight: 700,
+                              background:
+                                "linear-gradient(135deg, #2563EB, #1D4ED8)",
+                              boxShadow: "0 4px 12px rgba(37,99,235,0.2)",
+                              "&:hover": {
+                                background:
+                                  "linear-gradient(135deg, #1D4ED8, #1E40AF)",
+                              },
+                            }}
+                          >
+                            {isSubmitting ? "Saving..." : "Save Bill"}
+                          </Button>
+
+                          <Button
+                            variant="contained"
+                            disabled={isSubmitting}
+                            startIcon={
+                              isSubmitting ? (
+                                <CircularProgress size={20} color="inherit" />
+                              ) : (
+                                <ReceiptIcon />
+                              )
+                            }
+                            onClick={() => handleSaveBill(true)}
+                            sx={{
+                              height: 44,
+                              borderRadius: "12px",
+                              textTransform: "none",
+                              fontWeight: 700,
+                              background:
+                                "linear-gradient(135deg, #10B981, #059669)",
+                              boxShadow: "0 4px 12px rgba(16,185,129,0.2)",
+                              "&:hover": {
+                                background:
+                                  "linear-gradient(135deg, #059669, #047857)",
+                              },
+                            }}
+                          >
+                            {isSubmitting ? "Saving..." : "Save & Print"}
+                          </Button>
+                        </>
+                      )}
+                      {tabIndex === 2 && (
+                        <Button
+                          variant="contained"
+                          disabled={isSubmitting}
+                          startIcon={
+                            isSubmitting ? (
+                              <CircularProgress size={20} color="inherit" />
+                            ) : (
+                              <SaveIcon />
+                            )
+                          }
+                          onClick={handleSaveReturn}
+                          sx={{
+                            height: 44,
+                            borderRadius: "12px",
+                            textTransform: "none",
+                            fontWeight: 700,
+                            background:
+                              "linear-gradient(135deg, #10B981, #059669)",
+                            boxShadow: "0 4px 12px rgba(16,185,129,0.2)",
+                            "&:hover": {
+                              background:
+                                "linear-gradient(135deg, #059669, #047857)",
+                            },
+                          }}
+                        >
+                          {isSubmitting ? "Saving..." : "Save Return"}
+                        </Button>
+                      )}
                     </Box>
                   </Box>
-                )}
-
-                {/* ================================= */}
-                {/* ACTION BUTTONS */}
-                {/* ================================= */}
-                <Box
-                  sx={{
-                    mt: 4,
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 2,
-                  }}
-                >
-                  <Box display="flex" gap={1.5}>
-                    <Button
-                      variant="outlined"
-                      color="error"
-                      startIcon={<CancelIcon />}
-                      onClick={clearBill}
-                      sx={{
-                        borderRadius: "12px",
-                        textTransform: "none",
-                        fontWeight: 700,
-                      }}
-                    >
-                      Cancel / Clear
-                    </Button>
-                    <Button
-                      variant="outlined"
-                      startIcon={<PauseIcon />}
-                      onClick={handleHoldBill}
-                      sx={{
-                        borderRadius: "12px",
-                        textTransform: "none",
-                        fontWeight: 700,
-                        borderColor: "#64748B",
-                        color: "#64748B",
-                        "&:hover": {
-                          borderColor: "#475569",
-                          background: "#F8FAFC",
-                        },
-                      }}
-                    >
-                      Hold Bill
-                    </Button>
-                  </Box>
-
-                  <Box display="flex" gap={2} flexWrap="wrap">
-                    <Button
-                      variant="contained"
-                      startIcon={<SearchIcon />}
-                      onClick={() => setPrintPreviewOpen(true)}
-                      sx={{
-                        height: 44,
-                        borderRadius: "12px",
-                        textTransform: "none",
-                        fontWeight: 700,
-                        background: "linear-gradient(135deg, #F59E0B, #D97706)",
-                        boxShadow: "0 4px 12px rgba(245,158,11,0.2)",
-                        "&:hover": {
-                          background:
-                            "linear-gradient(135deg, #D97706, #B45309)",
-                        },
-                      }}
-                    >
-                      Print Preview
-                    </Button>
-
-                    <Button
-                      variant="contained"
-                      startIcon={<SaveIcon />}
-                      onClick={() => handleSaveBill(false)}
-                      sx={{
-                        height: 44,
-                        borderRadius: "12px",
-                        textTransform: "none",
-                        fontWeight: 700,
-                        background: "linear-gradient(135deg, #2563EB, #1D4ED8)",
-                        boxShadow: "0 4px 12px rgba(37,99,235,0.2)",
-                        "&:hover": {
-                          background:
-                            "linear-gradient(135deg, #1D4ED8, #1E40AF)",
-                        },
-                      }}
-                    >
-                      Save Bill
-                    </Button>
-
-                    <Button
-                      variant="contained"
-                      startIcon={<ReceiptIcon />}
-                      onClick={() => handleSaveBill(true)}
-                      sx={{
-                        height: 44,
-                        borderRadius: "12px",
-                        textTransform: "none",
-                        fontWeight: 700,
-                        background: "linear-gradient(135deg, #10B981, #059669)",
-                        boxShadow: "0 4px 12px rgba(16,185,129,0.2)",
-                        "&:hover": {
-                          background:
-                            "linear-gradient(135deg, #059669, #047857)",
-                        },
-                      }}
-                    >
-                      Save & Print
-                    </Button>
-                  </Box>
-                </Box>
-              </CardContent>
-            </Card>
-          </Paper>
+            </Paper>
+          )}
         </Box>
 
         {/* RIGHT COLUMN: Statistics Dashboard & Held Bills */}
@@ -2738,29 +3249,6 @@ export default function PharmacyBilling() {
           </Button>
         </DialogActions>
       </Dialog>
-
-      <Snackbar
-        open={notification.open}
-        autoHideDuration={3000}
-        onClose={() =>
-          setNotification({
-            ...notification,
-            open: false,
-          })
-        }
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-      >
-        <Alert
-          severity={notification.severity}
-          variant="filled"
-          sx={{ width: "100%" }}
-        >
-          {notification.message}
-        </Alert>
-      </Snackbar>
     </Box>
   );
 }

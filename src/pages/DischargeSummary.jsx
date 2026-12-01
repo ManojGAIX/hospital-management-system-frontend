@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   Box,
   Paper,
@@ -69,7 +71,8 @@ export default function DischargeSummary() {
   const [hypertension, setHypertension] = useState("No");
   const [previousSurgery, setPreviousSurgery] = useState("None");
   const [drugAllergy, setDrugAllergy] = useState("None");
-  const [otherSignificantHistory, setOtherSignificantHistory] = useState("None");
+  const [otherSignificantHistory, setOtherSignificantHistory] =
+    useState("None");
 
   // Investigations
   const [investigationCbc, setInvestigationCbc] = useState("");
@@ -93,11 +96,15 @@ export default function DischargeSummary() {
   const [ambulatingAsTolerated, setAmbulatingAsTolerated] = useState(true);
 
   // Medications & Advice
-  const [dischargeMedicationsList, setDischargeMedicationsList] = useState([""]);
+  const [dischargeMedicationsList, setDischargeMedicationsList] = useState([
+    "",
+  ]);
   const [dischargeAdvice, setDischargeAdvice] = useState(
-    "Take medicines as prescribed.\nKeep the wound clean and dry.\nRegular dressing if advised.\nFollow diabetic/hypertensive medications if applicable.\nReview immediately if fever, increased pain, swelling, redness, bleeding, or discharge develops."
+    "Take medicines as prescribed.\nKeep the wound clean and dry.\nRegular dressing if advised.\nFollow diabetic/hypertensive medications if applicable.\nReview immediately if fever, increased pain, swelling, redness, bleeding, or discharge develops.",
   );
-  const [followUp, setFollowUp] = useState("Review after __ days or earlier if required.");
+  const [followUp, setFollowUp] = useState(
+    "Review after __ days or earlier if required.",
+  );
 
   useEffect(() => {
     loadSummaries();
@@ -120,7 +127,7 @@ export default function DischargeSummary() {
   const loadPatients = async () => {
     try {
       const res = await api.get("/api/patients");
-      setPatients(res.data?.data || []);
+      setPatients(sortNewestFirst(res.data?.data || []));
     } catch (err) {
       console.error("Error loading patients:", err);
     }
@@ -129,7 +136,7 @@ export default function DischargeSummary() {
   const loadDoctors = async () => {
     try {
       const res = await api.get("/api/doctors");
-      setDoctors(res.data || []);
+      setDoctors(sortNewestFirst(res.data || []));
     } catch (err) {
       console.error("Error loading doctors:", err);
     }
@@ -146,7 +153,9 @@ export default function DischargeSummary() {
     }
 
     setPatientName(patientObj.name || "");
-    const sexChar = patientObj.gender ? patientObj.gender.charAt(0).toUpperCase() : "";
+    const sexChar = patientObj.gender
+      ? patientObj.gender.charAt(0).toUpperCase()
+      : "";
     setAgeSex(`${patientObj.age || ""}/${sexChar}`);
     setPrnIpNo(patientObj.patientCode || "");
     setAddress(patientObj.address || "");
@@ -155,7 +164,11 @@ export default function DischargeSummary() {
     try {
       const res = await api.get(`/api/patientprofile/${patientObj.id}`);
       const profile = res.data;
-      if (profile && profile.bedAssignments && profile.bedAssignments.length > 0) {
+      if (
+        profile &&
+        profile.bedAssignments &&
+        profile.bedAssignments.length > 0
+      ) {
         const latestAssign = profile.bedAssignments[0];
         if (latestAssign.admissionDate) {
           setDateOfAdmission(latestAssign.admissionDate);
@@ -234,7 +247,7 @@ export default function DischargeSummary() {
     setAmbulatingAsTolerated(true);
     setDischargeMedicationsList([""]);
     setDischargeAdvice(
-      "Take medicines as prescribed.\nKeep the wound clean and dry.\nRegular dressing if advised.\nFollow diabetic/hypertensive medications if applicable.\nReview immediately if fever, increased pain, swelling, redness, bleeding, or discharge develops."
+      "Take medicines as prescribed.\nKeep the wound clean and dry.\nRegular dressing if advised.\nFollow diabetic/hypertensive medications if applicable.\nReview immediately if fever, increased pain, swelling, redness, bleeding, or discharge develops.",
     );
     setFollowUp("Review after __ days or earlier if required.");
   };
@@ -292,21 +305,23 @@ export default function DischargeSummary() {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm("Are you sure you want to delete this discharge summary?")) {
+    if (
+      window.confirm("Are you sure you want to delete this discharge summary?")
+    ) {
       try {
         await api.delete(`/api/discharge-summaries/${id}`);
-        alert("Discharge summary deleted successfully.");
+        toast.success("Discharge summary deleted successfully.");
         loadSummaries();
       } catch (err) {
         console.error("Error deleting discharge summary:", err);
-        alert("Failed to delete discharge summary.");
+        toast.error("Failed to delete discharge summary.");
       }
     }
   };
 
   const handleSave = async () => {
     if (!patientName) {
-      alert("Patient Name is required!");
+      toast.warning("Patient Name is required!");
       return;
     }
 
@@ -349,7 +364,9 @@ export default function DischargeSummary() {
       hemodynamicallyStable,
       woundHealthy,
       ambulatingAsTolerated,
-      dischargeMedications: dischargeMedicationsList.filter(m => m.trim()).join("\n"),
+      dischargeMedications: dischargeMedicationsList
+        .filter((m) => m.trim())
+        .join("\n"),
       dischargeAdvice,
       followUp,
     };
@@ -357,17 +374,17 @@ export default function DischargeSummary() {
     try {
       if (editingId) {
         await api.put(`/api/discharge-summaries/${editingId}`, payload);
-        alert("Discharge summary updated successfully.");
+        toast.success("Discharge summary updated successfully.");
       } else {
         await api.post("/api/discharge-summaries", payload);
-        alert("Discharge summary created successfully.");
+        toast.success("Discharge summary created successfully.");
       }
       resetForm();
       setView("list");
       loadSummaries();
     } catch (err) {
       console.error("Error saving discharge summary:", err);
-      alert("Failed to save discharge summary.");
+      toast.error("Failed to save discharge summary.");
     }
   };
 
@@ -576,29 +593,45 @@ export default function DischargeSummary() {
             </tr>
           </table>
 
-          ${summary.finalDiagnosis ? `
+          ${
+            summary.finalDiagnosis
+              ? `
           <div class="section">
             <div class="section-title">Final Diagnosis</div>
             <div class="section-content">${summary.finalDiagnosis}</div>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
-          ${summary.procedurePerformed ? `
+          ${
+            summary.procedurePerformed
+              ? `
           <div class="section">
             <div class="section-title">Procedure / Surgery Performed</div>
             <div class="section-content">${summary.procedurePerformed}</div>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
-          ${summary.presentingComplaints ? `
+          ${
+            summary.presentingComplaints
+              ? `
           <div class="section">
             <div class="section-title">Presenting Complaints</div>
             <div class="section-content">${summary.presentingComplaints}</div>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
-          ${summary.historyPresentIllness ? `
+          ${
+            summary.historyPresentIllness
+              ? `
           <div class="section">
             <div class="section-title">History of Present Illness</div>
             <div class="section-content">${summary.historyPresentIllness}</div>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
           <div class="section">
             <div class="section-title">Examination Findings</div>
@@ -625,9 +658,13 @@ export default function DischargeSummary() {
                 <div class="vital-value">${summary.spo2 || "-"} %</div>
               </div>
             </div>
-            ${summary.localSystemicExam ? `
+            ${
+              summary.localSystemicExam
+                ? `
             <div style="font-weight: 600; margin-top: 10px; margin-bottom: 4px; color: #002366; font-size: 12px; text-transform: uppercase;">Local/Systemic Examination:</div>
-            <div class="section-content">${summary.localSystemicExam}</div>` : ""}
+            <div class="section-content">${summary.localSystemicExam}</div>`
+                : ""
+            }
           </div>
 
           <div class="section">
@@ -655,17 +692,25 @@ export default function DischargeSummary() {
             </ul>
           </div>
  
-          ${summary.hospitalCourse ? `
+          ${
+            summary.hospitalCourse
+              ? `
           <div class="section">
             <div class="section-title">Hospital Course / Treatment Given</div>
             <div class="section-content">${summary.hospitalCourse}</div>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
-          ${summary.medicationsDuringStay ? `
+          ${
+            summary.medicationsDuringStay
+              ? `
           <div class="section">
             <div class="section-title">Medications Given During Hospital Stay</div>
             <div class="section-content">${summary.medicationsDuringStay}</div>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
           <div class="section">
             <div class="section-title">Condition at Discharge</div>
@@ -678,27 +723,39 @@ export default function DischargeSummary() {
             </ul>
           </div>
 
-          ${medListItems ? `
+          ${
+            medListItems
+              ? `
           <div class="section">
             <div class="section-title">Discharge Medications</div>
             <ol class="styled-list">
               ${medListItems}
             </ol>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
-          ${adviceListItems ? `
+          ${
+            adviceListItems
+              ? `
           <div class="section">
             <div class="section-title">Discharge Advice</div>
             <ul class="styled-list">
               ${adviceListItems}
             </ul>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
-          ${summary.followUp ? `
+          ${
+            summary.followUp
+              ? `
           <div class="section">
             <div class="section-title">Follow-up</div>
             <div class="section-content">${summary.followUp}</div>
-          </div>` : ""}
+          </div>`
+              : ""
+          }
 
           <div class="footer-signatures">
             <div class="signature-box">
@@ -727,11 +784,26 @@ export default function DischargeSummary() {
   });
 
   return (
-    <Box p={3}>
+    <Box sx={{ p: { xs: 1.5, sm: 2.5 } }}>
       {view === "list" ? (
-        <Paper elevation={2} sx={{ p: 3, borderRadius: "12px" }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
-            <Typography variant="h5" fontWeight="bold" color="#002366">
+        <Paper
+          elevation={0}
+          sx={{
+            p: { xs: 2, sm: 3 },
+            borderRadius: "16px",
+            border: "1px solid",
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          }}
+        >
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "stretch", sm: "center" }}
+            spacing={2}
+            mb={3}
+          >
+            <Typography variant="h5" fontWeight={700} color="primary.main">
               Discharge Summaries
             </Typography>
             <Button
@@ -742,11 +814,13 @@ export default function DischargeSummary() {
                 setView("form");
               }}
               sx={{
-                background: "linear-gradient(90deg, #1E3A8A, #1E40AF)",
+                background: "linear-gradient(90deg, #1E40AF, #2563EB)",
                 textTransform: "none",
-                fontWeight: 600,
-                borderRadius: "8px",
-                "&:hover": { background: "#1e3a8a" },
+                fontWeight: 700,
+                borderRadius: "12px",
+                px: 2.5,
+                py: 1,
+                "&:hover": { background: "linear-gradient(90deg, #1E3A8A, #1D4ED8)" },
               }}
             >
               New Discharge Summary
@@ -755,13 +829,21 @@ export default function DischargeSummary() {
 
           <TextField
             fullWidth
+            size="small"
             placeholder="Search by Patient Name or PRN/IP No..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            InputProps={{
-              startAdornment: <SearchIcon sx={{ color: "action.active", mr: 1 }} />,
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <SearchIcon sx={{ color: "action.active", mr: 1 }} />
+                ),
+              },
             }}
-            sx={{ mb: 3 }}
+            sx={{
+              mb: 3,
+              "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+            }}
           />
 
           {loading ? (
@@ -769,16 +851,38 @@ export default function DischargeSummary() {
               <CircularProgress />
             </Box>
           ) : (
-            <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #E2E8F0", borderRadius: "8px" }}>
+            <TableContainer
+              component={Paper}
+              elevation={0}
+              sx={{
+                border: "1px solid",
+                borderColor: "divider",
+                borderRadius: "14px",
+                overflow: "hidden",
+              }}
+            >
               <Table>
-                <TableHead sx={{ backgroundColor: "#F8FAFC" }}>
-                  <TableRow>
-                    <TableCell sx={{ fontWeight: "bold" }}>PRN/IP No.</TableCell>
-                    <TableCell sx={{ fontWeight: "bold" }}>Patient Name</TableCell>
-                    <TableCell sx={{ fontWeight: "bold" }}>Consultant</TableCell>
-                    <TableCell sx={{ fontWeight: "bold" }}>Admission Date</TableCell>
-                    <TableCell sx={{ fontWeight: "bold" }}>Discharge Date</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: "bold" }}>Actions</TableCell>
+                <TableHead
+                  sx={{
+                    "& .MuiTableCell-root": {
+                      color: "#fff",
+                      fontWeight: 700,
+                      background: "transparent",
+                      borderBottom: "none",
+                    },
+                  }}
+                >
+                  <TableRow
+                    sx={{
+                      background: "linear-gradient(90deg, #1E40AF 0%, #2563EB 100%)",
+                    }}
+                  >
+                    <TableCell>PRN/IP No.</TableCell>
+                    <TableCell>Patient Name</TableCell>
+                    <TableCell>Consultant</TableCell>
+                    <TableCell>Admission Date</TableCell>
+                    <TableCell>Discharge Date</TableCell>
+                    <TableCell align="right">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -786,22 +890,44 @@ export default function DischargeSummary() {
                     filteredSummaries.map((summary) => (
                       <TableRow key={summary.id} hover>
                         <TableCell>{summary.prnIpNo || "-"}</TableCell>
-                        <TableCell sx={{ fontWeight: 500 }}>{summary.patientName}</TableCell>
+                        <TableCell sx={{ fontWeight: 500 }}>
+                          {summary.patientName}
+                        </TableCell>
                         <TableCell>{summary.consultant || "-"}</TableCell>
                         <TableCell>
-                          {summary.dateOfAdmission ? new Date(summary.dateOfAdmission).toLocaleDateString("en-IN") : "-"}
+                          {summary.dateOfAdmission
+                            ? new Date(
+                                summary.dateOfAdmission,
+                              ).toLocaleDateString("en-IN")
+                            : "-"}
                         </TableCell>
                         <TableCell>
-                          {summary.dateOfDischarge ? new Date(summary.dateOfDischarge).toLocaleDateString("en-IN") : "-"}
+                          {summary.dateOfDischarge
+                            ? new Date(
+                                summary.dateOfDischarge,
+                              ).toLocaleDateString("en-IN")
+                            : "-"}
                         </TableCell>
                         <TableCell align="right">
-                          <IconButton onClick={() => handlePrint(summary)} color="primary" title="Print">
+                          <IconButton
+                            onClick={() => handlePrint(summary)}
+                            color="primary"
+                            title="Print"
+                          >
                             <PrintIcon />
                           </IconButton>
-                          <IconButton onClick={() => handleEdit(summary)} color="info" title="Edit">
+                          <IconButton
+                            onClick={() => handleEdit(summary)}
+                            color="info"
+                            title="Edit"
+                          >
                             <EditIcon />
                           </IconButton>
-                          <IconButton onClick={() => handleDelete(summary.id)} color="error" title="Delete">
+                          <IconButton
+                            onClick={() => handleDelete(summary.id)}
+                            color="error"
+                            title="Delete"
+                          >
                             <DeleteIcon />
                           </IconButton>
                         </TableCell>
@@ -809,7 +935,11 @@ export default function DischargeSummary() {
                     ))
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={6} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                      <TableCell
+                        colSpan={6}
+                        align="center"
+                        sx={{ py: 3, color: "text.secondary" }}
+                      >
                         No discharge summaries found.
                       </TableCell>
                     </TableRow>
@@ -820,25 +950,72 @@ export default function DischargeSummary() {
           )}
         </Paper>
       ) : (
-        <Paper elevation={2} sx={{ p: 4, borderRadius: "12px" }}>
-          {/* Header */}
-          <Stack direction="row" alignItems="center" spacing={2} mb={3}>
-            <IconButton onClick={() => setView("list")}>
-              <ArrowBackIcon />
-            </IconButton>
-            <Typography variant="h5" fontWeight="bold" color="#002366">
-              {editingId ? "Edit Discharge Summary" : "New Discharge Summary"}
-            </Typography>
-          </Stack>
-
-          <Divider sx={{ mb: 4 }} />
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: "18px",
+            border: "1px solid",
+            borderColor: "divider",
+            bgcolor: "background.paper",
+            overflow: "hidden",
+            boxShadow: (theme) =>
+              theme.palette.mode === "dark"
+                ? "0 10px 30px rgba(0,0,0,0.35)"
+                : "0 10px 30px rgba(15,23,42,0.06)",
+            "& .MuiOutlinedInput-root": {
+              borderRadius: "12px",
+            },
+          }}
+        >
+          {/* Gradient Hero Header */}
+          <Box
+            sx={{
+              background:
+                "linear-gradient(135deg, #1E40AF 0%, #2563EB 55%, #0284C7 100%)",
+              px: { xs: 2, sm: 3.5 },
+              py: { xs: 2, sm: 2.5 },
+              color: "#fff",
+            }}
+          >
+            <Stack direction="row" alignItems="center" spacing={2}>
+              <IconButton
+                onClick={() => setView("list")}
+                sx={{
+                  color: "#fff",
+                  bgcolor: "rgba(255,255,255,0.16)",
+                  border: "1px solid rgba(255,255,255,0.28)",
+                  borderRadius: "12px",
+                  "&:hover": { bgcolor: "rgba(255,255,255,0.28)" },
+                }}
+              >
+                <ArrowBackIcon />
+              </IconButton>
+              <Box>
+                <Typography variant="h5" fontWeight={800} sx={{ color: "#fff" }}>
+                  {editingId ? "Edit Discharge Summary" : "New Discharge Summary"}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ color: "rgba(255,255,255,0.85)", mt: 0.25 }}
+                >
+                  Complete inpatient clinical summary, vitals, course & discharge advice
+                </Typography>
+              </Box>
+            </Stack>
+          </Box>
 
           {/* Form Content */}
-          <Stack spacing={4}>
+          <Box sx={{ p: { xs: 2, sm: 3.5 } }}>
+          <Stack spacing={3}>
             {/* Section 1: Patient Information */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={700}
+                  color="primary.main"
+                  mb={2}
+                >
                   1. Patient Information
                 </Typography>
                 <Stack spacing={3}>
@@ -846,18 +1023,34 @@ export default function DischargeSummary() {
                   <Box sx={{ width: "100%" }}>
                     <Autocomplete
                       options={patients}
-                      getOptionLabel={(option) => `${option.name} (${option.patientCode || ""})`}
+                      getOptionLabel={(option) =>
+                        `${option.name} (${option.patientCode || ""})`
+                      }
                       value={selectedPatient}
                       onChange={handlePatientSelect}
                       renderInput={(params) => (
-                        <TextField {...params} label="Search & Select Patient (Autofills Details)" required fullWidth />
+                        <TextField
+                          {...params}
+                          label="Search & Select Patient (Autofills Details)"
+                          required
+                          fullWidth
+                        />
                       )}
                     />
                   </Box>
 
                   {/* Row 2: Patient Name, Age/Sex, PRN/IP No. */}
-                  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", width: "100%" }}>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 3,
+                      flexWrap: "wrap",
+                      width: "100%",
+                    }}
+                  >
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Patient Name"
                         value={patientName}
@@ -866,7 +1059,9 @@ export default function DischargeSummary() {
                         fullWidth
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Age / Sex"
                         value={ageSex}
@@ -875,7 +1070,9 @@ export default function DischargeSummary() {
                         placeholder="e.g. 45/M"
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="PRN / IP No."
                         value={prnIpNo}
@@ -886,13 +1083,24 @@ export default function DischargeSummary() {
                   </Box>
 
                   {/* Row 3: Consultant, Date of Admission, Date of Discharge */}
-                  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", width: "100%" }}>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 3,
+                      flexWrap: "wrap",
+                      width: "100%",
+                    }}
+                  >
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <Autocomplete
                         freeSolo
                         options={doctors.map((d) => d.name)}
                         value={consultant}
-                        onChange={(event, newValue) => setConsultant(newValue || "")}
+                        onChange={(event, newValue) =>
+                          setConsultant(newValue || "")
+                        }
                         renderInput={(params) => (
                           <TextField
                             {...params}
@@ -903,23 +1111,27 @@ export default function DischargeSummary() {
                         )}
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Date of Admission"
                         type="date"
                         value={dateOfAdmission}
                         onChange={(e) => setDateOfAdmission(e.target.value)}
-                        InputLabelProps={{ shrink: true }}
+                        slotProps={{ inputLabel: { shrink: true } }}
                         fullWidth
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Date of Discharge"
                         type="date"
                         value={dateOfDischarge}
                         onChange={(e) => setDateOfDischarge(e.target.value)}
-                        InputLabelProps={{ shrink: true }}
+                        slotProps={{ inputLabel: { shrink: true } }}
                         fullWidth
                       />
                     </Box>
@@ -941,9 +1153,14 @@ export default function DischargeSummary() {
             </Card>
 
             {/* Section 2: Clinical Details */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight="bold"
+                  color="primary.main"
+                  mb={2}
+                >
                   2. Clinical Summary
                 </Typography>
                 <Stack spacing={3}>
@@ -969,23 +1186,38 @@ export default function DischargeSummary() {
                       placeholder="Details of procedure or surgery performed..."
                     />
                   </Box>
-                  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", width: "100%" }}>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 3,
+                      flexWrap: "wrap",
+                      width: "100%",
+                    }}
+                  >
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}
+                    >
                       <TextField
                         label="Presenting Complaints"
                         value={presentingComplaints}
-                        onChange={(e) => setPresentingComplaints(e.target.value)}
+                        onChange={(e) =>
+                          setPresentingComplaints(e.target.value)
+                        }
                         multiline
                         rows={3}
                         fullWidth
                         placeholder="Presenting complaints..."
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}
+                    >
                       <TextField
                         label="History of Present Illness"
                         value={historyPresentIllness}
-                        onChange={(e) => setHistoryPresentIllness(e.target.value)}
+                        onChange={(e) =>
+                          setHistoryPresentIllness(e.target.value)
+                        }
                         multiline
                         rows={3}
                         fullWidth
@@ -998,29 +1230,72 @@ export default function DischargeSummary() {
             </Card>
 
             {/* Section 3: Examination Findings */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight="bold"
+                  color="primary.main"
+                  mb={2}
+                >
                   3. Examination Findings
                 </Typography>
-                <Typography variant="subtitle2" color="text.secondary" mb={2} sx={{ fontWeight: 600 }}>
+                <Typography
+                  variant="subtitle2"
+                  color="text.secondary"
+                  mb={2}
+                  sx={{ fontWeight: 600 }}
+                >
                   General Examination
                 </Typography>
-                <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap", width: "100%", mb: 3 }}>
+                <Box
+                  sx={{
+                    display: "flex",
+                    gap: 2,
+                    flexWrap: "wrap",
+                    width: "100%",
+                    mb: 3,
+                  }}
+                >
                   <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                    <TextField label="Pulse (bpm)" value={pulse} onChange={(e) => setPulse(e.target.value)} fullWidth />
+                    <TextField
+                      label="Pulse (bpm)"
+                      value={pulse}
+                      onChange={(e) => setPulse(e.target.value)}
+                      fullWidth
+                    />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                    <TextField label="BP (mmHg)" value={bloodPressure} onChange={(e) => setBloodPressure(e.target.value)} fullWidth />
+                    <TextField
+                      label="BP (mmHg)"
+                      value={bloodPressure}
+                      onChange={(e) => setBloodPressure(e.target.value)}
+                      fullWidth
+                    />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                    <TextField label="Temp (°F)" value={temperature} onChange={(e) => setTemperature(e.target.value)} fullWidth />
+                    <TextField
+                      label="Temp (°F)"
+                      value={temperature}
+                      onChange={(e) => setTemperature(e.target.value)}
+                      fullWidth
+                    />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                    <TextField label="Resp Rate (/min)" value={respiratoryRate} onChange={(e) => setRespiratoryRate(e.target.value)} fullWidth />
+                    <TextField
+                      label="Resp Rate (/min)"
+                      value={respiratoryRate}
+                      onChange={(e) => setRespiratoryRate(e.target.value)}
+                      fullWidth
+                    />
                   </Box>
                   <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                    <TextField label="SpO₂ (%)" value={spo2} onChange={(e) => setSpo2(e.target.value)} fullWidth />
+                    <TextField
+                      label="SpO₂ (%)"
+                      value={spo2}
+                      onChange={(e) => setSpo2(e.target.value)}
+                      fullWidth
+                    />
                   </Box>
                 </Box>
                 <Box sx={{ width: "100%" }}>
@@ -1038,14 +1313,28 @@ export default function DischargeSummary() {
             </Card>
 
             {/* Section 4: Past History */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight="bold"
+                  color="primary.main"
+                  mb={2}
+                >
                   4. Past History
                 </Typography>
                 <Stack spacing={3}>
-                  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", width: "100%" }}>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 3,
+                      flexWrap: "wrap",
+                      width: "100%",
+                    }}
+                  >
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Diabetes Mellitus"
                         value={diabetesMellitus}
@@ -1053,7 +1342,9 @@ export default function DischargeSummary() {
                         fullWidth
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Hypertension"
                         value={hypertension}
@@ -1061,7 +1352,9 @@ export default function DischargeSummary() {
                         fullWidth
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Previous Surgery"
                         value={previousSurgery}
@@ -1070,8 +1363,17 @@ export default function DischargeSummary() {
                       />
                     </Box>
                   </Box>
-                  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", width: "100%" }}>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 3,
+                      flexWrap: "wrap",
+                      width: "100%",
+                    }}
+                  >
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}
+                    >
                       <TextField
                         label="Drug Allergy"
                         value={drugAllergy}
@@ -1079,11 +1381,15 @@ export default function DischargeSummary() {
                         fullWidth
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "350px" } }}
+                    >
                       <TextField
                         label="Other Significant History"
                         value={otherSignificantHistory}
-                        onChange={(e) => setOtherSignificantHistory(e.target.value)}
+                        onChange={(e) =>
+                          setOtherSignificantHistory(e.target.value)
+                        }
                         fullWidth
                       />
                     </Box>
@@ -1093,43 +1399,112 @@ export default function DischargeSummary() {
             </Card>
 
             {/* Section 5: Investigations */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight="bold"
+                  color="primary.main"
+                  mb={2}
+                >
                   5. Investigations
                 </Typography>
                 <Stack spacing={3}>
-                  <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap", width: "100%" }}>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                      <TextField label="CBC" value={investigationCbc} onChange={(e) => setInvestigationCbc(e.target.value)} fullWidth />
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 2,
+                      flexWrap: "wrap",
+                      width: "100%",
+                    }}
+                  >
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}
+                    >
+                      <TextField
+                        label="CBC"
+                        value={investigationCbc}
+                        onChange={(e) => setInvestigationCbc(e.target.value)}
+                        fullWidth
+                      />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                      <TextField label="ESR" value={investigationEsr} onChange={(e) => setInvestigationEsr(e.target.value)} fullWidth />
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}
+                    >
+                      <TextField
+                        label="ESR"
+                        value={investigationEsr}
+                        onChange={(e) => setInvestigationEsr(e.target.value)}
+                        fullWidth
+                      />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                      <TextField label="CRP" value={investigationCrp} onChange={(e) => setInvestigationCrp(e.target.value)} fullWidth />
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}
+                    >
+                      <TextField
+                        label="CRP"
+                        value={investigationCrp}
+                        onChange={(e) => setInvestigationCrp(e.target.value)}
+                        fullWidth
+                      />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                      <TextField label="RFT" value={investigationRft} onChange={(e) => setInvestigationRft(e.target.value)} fullWidth />
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}
+                    >
+                      <TextField
+                        label="RFT"
+                        value={investigationRft}
+                        onChange={(e) => setInvestigationRft(e.target.value)}
+                        fullWidth
+                      />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                      <TextField label="LFT" value={investigationLft} onChange={(e) => setInvestigationLft(e.target.value)} fullWidth />
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}
+                    >
+                      <TextField
+                        label="LFT"
+                        value={investigationLft}
+                        onChange={(e) => setInvestigationLft(e.target.value)}
+                        fullWidth
+                      />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}>
-                      <TextField label="Blood Sugar" value={investigationBloodSugar} onChange={(e) => setInvestigationBloodSugar(e.target.value)} fullWidth />
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", sm: "140px" } }}
+                    >
+                      <TextField
+                        label="Blood Sugar"
+                        value={investigationBloodSugar}
+                        onChange={(e) =>
+                          setInvestigationBloodSugar(e.target.value)
+                        }
+                        fullWidth
+                      />
                     </Box>
                   </Box>
-                  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", width: "100%" }}>
-                    <Box sx={{ flex: 1.5, minWidth: { xs: "100%", md: "350px" } }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      gap: 3,
+                      flexWrap: "wrap",
+                      width: "100%",
+                    }}
+                  >
+                    <Box
+                      sx={{ flex: 1.5, minWidth: { xs: "100%", md: "350px" } }}
+                    >
                       <TextField
                         label="X-ray / CT / MRI / Ultrasound"
                         value={investigationImaging}
-                        onChange={(e) => setInvestigationImaging(e.target.value)}
+                        onChange={(e) =>
+                          setInvestigationImaging(e.target.value)
+                        }
                         placeholder="Imaging investigations (if applicable)..."
                         fullWidth
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}>
+                    <Box
+                      sx={{ flex: 1, minWidth: { xs: "100%", md: "250px" } }}
+                    >
                       <TextField
                         label="Other Relevant Investigations"
                         value={investigationOther}
@@ -1144,9 +1519,14 @@ export default function DischargeSummary() {
             </Card>
 
             {/* Section 6: Hospital Course & Treatment */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight="bold"
+                  color="primary.main"
+                  mb={2}
+                >
                   6. Hospital Course & Treatment
                 </Typography>
                 <Stack spacing={3}>
@@ -1176,30 +1556,66 @@ export default function DischargeSummary() {
             </Card>
 
             {/* Section 7: Condition at Discharge */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight="bold"
+                  color="primary.main"
+                  mb={2}
+                >
                   7. Condition at Discharge
                 </Typography>
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={3}>
                   <FormControlLabel
-                    control={<Checkbox checked={consciousAndOriented} onChange={(e) => setConsciousAndOriented(e.target.checked)} />}
+                    control={
+                      <Checkbox
+                        checked={consciousAndOriented}
+                        onChange={(e) =>
+                          setConsciousAndOriented(e.target.checked)
+                        }
+                      />
+                    }
                     label="Conscious and oriented"
                   />
                   <FormControlLabel
-                    control={<Checkbox checked={afebrile} onChange={(e) => setAfebrile(e.target.checked)} />}
+                    control={
+                      <Checkbox
+                        checked={afebrile}
+                        onChange={(e) => setAfebrile(e.target.checked)}
+                      />
+                    }
                     label="Afebrile"
                   />
                   <FormControlLabel
-                    control={<Checkbox checked={hemodynamicallyStable} onChange={(e) => setHemodynamicallyStable(e.target.checked)} />}
+                    control={
+                      <Checkbox
+                        checked={hemodynamicallyStable}
+                        onChange={(e) =>
+                          setHemodynamicallyStable(e.target.checked)
+                        }
+                      />
+                    }
                     label="Hemodynamically stable"
                   />
                   <FormControlLabel
-                    control={<Checkbox checked={woundHealthy} onChange={(e) => setWoundHealthy(e.target.checked)} />}
+                    control={
+                      <Checkbox
+                        checked={woundHealthy}
+                        onChange={(e) => setWoundHealthy(e.target.checked)}
+                      />
+                    }
                     label="Wound healthy (if operated)"
                   />
                   <FormControlLabel
-                    control={<Checkbox checked={ambulatingAsTolerated} onChange={(e) => setAmbulatingAsTolerated(e.target.checked)} />}
+                    control={
+                      <Checkbox
+                        checked={ambulatingAsTolerated}
+                        onChange={(e) =>
+                          setAmbulatingAsTolerated(e.target.checked)
+                        }
+                      />
+                    }
                     label="Ambulating as tolerated"
                   />
                 </Stack>
@@ -1207,32 +1623,58 @@ export default function DischargeSummary() {
             </Card>
 
             {/* Section 8: Medications & Advice */}
-            <Card variant="outlined" sx={{ borderRadius: "8px" }}>
+            <Card variant="outlined" sx={{ borderRadius: "14px" }}>
               <CardContent>
-                <Typography variant="subtitle1" fontWeight="bold" color="#002366" mb={2}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight="bold"
+                  color="primary.main"
+                  mb={2}
+                >
                   8. Discharge Medications & Advice
                 </Typography>
                 <Stack spacing={3}>
                   <Box>
-                    <Typography variant="subtitle2" mb={1} sx={{ fontWeight: 600 }}>
-                      Discharge Medications (Add each medicine on a separate line)
+                    <Typography
+                      variant="subtitle2"
+                      mb={1}
+                      sx={{ fontWeight: 600 }}
+                    >
+                      Discharge Medications (Add each medicine on a separate
+                      line)
                     </Typography>
                     {dischargeMedicationsList.map((med, index) => (
-                      <Stack direction="row" spacing={2} key={index} mb={1.5} alignItems="center">
+                      <Stack
+                        direction="row"
+                        spacing={2}
+                        key={index}
+                        mb={1.5}
+                        alignItems="center"
+                      >
                         <Typography width={20}>{index + 1}.</Typography>
                         <TextField
                           label={`Medication ${index + 1}`}
                           value={med}
-                          onChange={(e) => handleMedicationChange(index, e.target.value)}
+                          onChange={(e) =>
+                            handleMedicationChange(index, e.target.value)
+                          }
                           fullWidth
                           size="small"
                         />
-                        <IconButton onClick={() => handleRemoveMedication(index)} color="error">
+                        <IconButton
+                          onClick={() => handleRemoveMedication(index)}
+                          color="error"
+                        >
                           <DeleteIcon />
                         </IconButton>
                       </Stack>
                     ))}
-                    <Button variant="outlined" size="small" onClick={handleAddMedication} startIcon={<AddIcon />}>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={handleAddMedication}
+                      startIcon={<AddIcon />}
+                    >
                       Add Medication Line
                     </Button>
                   </Box>
@@ -1259,13 +1701,45 @@ export default function DischargeSummary() {
           </Stack>
 
           {/* Action Buttons */}
-          <Box display="flex" justifyContent="flex-end" gap={2} mt={4}>
-            <Button variant="outlined" onClick={() => setView("list")}>
+          <Box
+            display="flex"
+            justifyContent="flex-end"
+            gap={2}
+            mt={4}
+            pt={2.5}
+            sx={{ borderTop: "1px solid", borderColor: "divider" }}
+          >
+            <Button
+              variant="outlined"
+              onClick={() => setView("list")}
+              sx={{
+                borderRadius: "12px",
+                textTransform: "none",
+                fontWeight: 700,
+                px: 3,
+              }}
+            >
               Cancel
             </Button>
-            <Button variant="contained" color="primary" startIcon={<SaveIcon />} onClick={handleSave}>
+            <Button
+              variant="contained"
+              startIcon={<SaveIcon />}
+              onClick={handleSave}
+              sx={{
+                borderRadius: "12px",
+                textTransform: "none",
+                fontWeight: 700,
+                px: 3,
+                background: "linear-gradient(135deg, #1E40AF, #2563EB)",
+                boxShadow: "0 4px 14px rgba(37, 99, 235, 0.28)",
+                "&:hover": {
+                  background: "linear-gradient(135deg, #1E3A8A, #1D4ED8)",
+                },
+              }}
+            >
               Save Discharge Summary
             </Button>
+          </Box>
           </Box>
         </Paper>
       )}

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import api from "../services/api";
 import { createMedicine, updateMedicine } from "../api/medicineApi";
 import { getMedicineLabel } from "../utils/medicineFormatter";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   findInventoryTarget,
   makeItemCode,
@@ -177,7 +178,7 @@ export default function PharmacyPurchase() {
     try {
       const res = await api.get(`${API}/suppliers`);
 
-      setSuppliers(res.data);
+      setSuppliers(sortNewestFirst(res.data));
     } catch (err) {
       console.error(err);
     }
@@ -187,7 +188,7 @@ export default function PharmacyPurchase() {
     try {
       const res = await api.get(`${API}/medicines`);
 
-      setMedicines(res.data);
+      setMedicines(sortNewestFirst(res.data));
     } catch (err) {
       console.error(err);
     }
@@ -225,23 +226,29 @@ export default function PharmacyPurchase() {
     setItems(items.filter((_, i) => i !== index));
   };
 
+  const calculateLineAmounts = (item) => {
+    const quantity = Number(item.quantity || 0);
+    const rate = Number(item.purchaseRate || 0);
+    const gstPercent = Number(item.gstPercent || 0);
+    const discountPercent = Number(item.discountPercent || 0);
+    const baseAmount = quantity * rate;
+    const discountAmount = (baseAmount * discountPercent) / 100;
+    const taxableAmount = baseAmount - discountAmount;
+    const gstAmount = (taxableAmount * gstPercent) / 100;
+
+    return {
+      baseAmount,
+      discountAmount,
+      gstAmount,
+      totalAmount: taxableAmount + gstAmount,
+    };
+  };
+
   const handleItemChange = (index, field, value) => {
     const updated = [...items];
 
     updated[index][field] = value;
-
-    const quantity = Number(updated[index].quantity || 0);
-    const rate = Number(updated[index].purchaseRate || 0);
-    const gst = Number(updated[index].gstPercent || 0);
-    const discount = Number(updated[index].discountPercent || 0);
-
-    let amount = quantity * rate;
-
-    amount += (amount * gst) / 100;
-
-    amount -= (amount * discount) / 100;
-
-    updated[index].amount = amount;
+    updated[index].amount = calculateLineAmounts(updated[index]).totalAmount;
 
     setItems(updated);
   };
@@ -330,37 +337,20 @@ export default function PharmacyPurchase() {
     0,
   );
 
-  const totalDiscount = items.reduce((sum, item) => {
-    const base = Number(item.quantity || 0) * Number(item.purchaseRate || 0);
+  const totalDiscount = items.reduce(
+    (sum, item) => sum + calculateLineAmounts(item).discountAmount,
+    0,
+  );
 
-    return sum + (base * Number(item.discountPercent || 0)) / 100;
-  }, 0);
-
-  const totalGST = items.reduce((sum, item) => {
-    const base = Number(item.quantity || 0) * Number(item.purchaseRate || 0);
-
-    const discount = (base * Number(item.discountPercent || 0)) / 100;
-
-    const taxable = base - discount;
-
-    return sum + (taxable * Number(item.gstPercent || 0)) / 100;
-  }, 0);
+  const totalGST = items.reduce(
+    (sum, item) => sum + calculateLineAmounts(item).gstAmount,
+    0,
+  );
 
   const grandTotal = subtotal - totalDiscount + totalGST;
-
-  const gstAmount = items.reduce((sum, item) => {
-    const base = Number(item.quantity || 0) * Number(item.purchaseRate || 0);
-
-    return sum + (base * Number(item.gstPercent || 0)) / 100;
-  }, 0);
-
-  const discountAmount = items.reduce((sum, item) => {
-    const base = Number(item.quantity || 0) * Number(item.purchaseRate || 0);
-
-    return sum + (base * Number(item.discountPercent || 0)) / 100;
-  }, 0);
-
-  const netAmount = subtotal + gstAmount - discountAmount;
+  const gstAmount = totalGST;
+  const discountAmount = totalDiscount;
+  const netAmount = grandTotal;
   const receivedQuantity = (item) =>
     Number(item.quantity || 0) + Number(item.freeQuantity || 0);
   // The medicine master is read by Medicines, billing and stock-register pages.
@@ -420,18 +410,7 @@ export default function PharmacyPurchase() {
   };
 
   const computeLineAmount = (item) => {
-    const quantity = Number(item.quantity || 0);
-    const rate = Number(item.purchaseRate || 0);
-    const gst = Number(item.gstPercent || 0);
-    const discount = Number(item.discountPercent || 0);
-
-    let amount = quantity * rate;
-
-    amount += (amount * gst) / 100;
-
-    amount -= (amount * discount) / 100;
-
-    return Number(amount || 0);
+    return Number(calculateLineAmounts(item).totalAmount || 0);
   };
   const saveGRN = async () => {
     if (!formData.supplierId || !formData.billNumber || !formData.billDate) {
@@ -560,11 +539,36 @@ export default function PharmacyPurchase() {
   };
 
   return (
-    <Box sx={{ p: 1 }}>
-      <Tabs value={tab} onChange={(e, v) => setTab(v)} sx={{ mb: 2 }}>
-        <Tab label="GRN" />
-        <Tab label="Purchase Register" />
-      </Tabs>
+    <Box sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+      <Paper
+        elevation={0}
+        sx={{
+          px: 1.5,
+          pt: 0.5,
+          mb: 2.5,
+          borderRadius: "14px",
+          bgcolor: "background.paper",
+          border: "1px solid",
+          borderColor: "divider",
+          display: "inline-flex",
+        }}
+      >
+        <Tabs
+          value={tab}
+          onChange={(e, v) => setTab(v)}
+          sx={{
+            minHeight: 44,
+            "& .MuiTab-root": {
+              textTransform: "none",
+              fontWeight: 700,
+              minHeight: 44,
+            },
+          }}
+        >
+          <Tab label="GRN" />
+          <Tab label="Purchase Register" />
+        </Tabs>
+      </Paper>
 
       {tab === 0 && (
         <Box>
@@ -619,20 +623,28 @@ export default function PharmacyPurchase() {
           )}
 
           <Paper
+            elevation={0}
             sx={{
-              p: 3,
+              p: { xs: 2, sm: 3 },
               mb: 3,
-              borderRadius: 4,
+              borderRadius: "16px",
+              border: "1px solid",
+              borderColor: "divider",
+              bgcolor: "background.paper",
+              "& .MuiOutlinedInput-root": { borderRadius: "12px" },
             }}
           >
-            <Grid container spacing={3}>
+            <Grid container spacing={2.5}>
               <Grid size={{ xs: 12, md: 4 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="GRN Number"
                   value={formData.grnNumber}
-                  InputProps={{
-                    readOnly: true,
+                  slotProps={{
+                    input: {
+                      readOnly: true,
+                    },
                   }}
                 />
               </Grid>
@@ -640,6 +652,7 @@ export default function PharmacyPurchase() {
               <Grid size={{ xs: 12, md: 4 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Bill No"
                   value={formData.billNumber}
                   onChange={(e) =>
@@ -654,6 +667,7 @@ export default function PharmacyPurchase() {
               <Grid size={{ xs: 12, md: 4 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   type="date"
                   label="Bill Date"
                   value={formData.billDate}
@@ -675,6 +689,7 @@ export default function PharmacyPurchase() {
                 <TextField
                   select
                   fullWidth
+                  size="small"
                   label="Supplier"
                   value={formData.supplierId}
                   onChange={(e) => {
@@ -699,9 +714,10 @@ export default function PharmacyPurchase() {
               <Grid size={{ xs: 12, md: 4 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   type="number"
                   label="Bill Amount"
-                  inputProps={{ min: 0, step: 0.01 }}
+                  slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
                   value={formData.billAmount}
                   onChange={(e) =>
                     setFormData({
@@ -819,7 +835,9 @@ export default function PharmacyPurchase() {
                             filterOptions={filterPurchaseMedicineOptions}
                             isOptionEqualToValue={isMedicineOptionEqualToValue}
                             getOptionLabel={(option) =>
-                              getMedicineLabel(option) || option.medicineName || ""
+                              getMedicineLabel(option) ||
+                              option.medicineName ||
+                              ""
                             }
                             value={
                               medicines.find(
@@ -865,8 +883,10 @@ export default function PharmacyPurchase() {
                                 e.target.value,
                               )
                             }
-                            InputLabelProps={{
-                              shrink: true,
+                            slotProps={{
+                              inputLabel: {
+                                shrink: true,
+                              },
                             }}
                           />
                         </TableCell>
@@ -1047,24 +1067,34 @@ export default function PharmacyPurchase() {
           </Paper>
 
           <Paper
+            elevation={0}
             sx={{
               mt: 3,
-              p: 3,
-              borderRadius: 4,
-              boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
+              p: { xs: 2, sm: 3 },
+              borderRadius: "16px",
+              border: "1px solid",
+              borderColor: "divider",
+              bgcolor: "background.paper",
             }}
           >
-            <Typography variant="h6" fontWeight={700} mb={3} color="primary">
+            <Typography variant="h6" fontWeight={700} mb={2.5} color="primary">
               GRN Summary
             </Typography>
 
-            <Grid container spacing={3}>
-              <Grid size={{ xs: 12, md: 3 }}>
+            <Grid container spacing={2.5}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <Paper
+                  elevation={0}
                   sx={{
                     p: 2,
                     textAlign: "center",
-                    bgcolor: "#eff6ff",
+                    borderRadius: "14px",
+                    border: "1px solid",
+                    borderColor: "divider",
+                    bgcolor: (theme) =>
+                      theme.palette.mode === "dark"
+                        ? "rgba(37, 99, 235, 0.14)"
+                        : "#eff6ff",
                   }}
                 >
                   <Typography color="text.secondary">Subtotal</Typography>
@@ -1075,12 +1105,19 @@ export default function PharmacyPurchase() {
                 </Paper>
               </Grid>
 
-              <Grid size={{ xs: 12, md: 3 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <Paper
+                  elevation={0}
                   sx={{
                     p: 2,
                     textAlign: "center",
-                    bgcolor: "#ecfeff",
+                    borderRadius: "14px",
+                    border: "1px solid",
+                    borderColor: "divider",
+                    bgcolor: (theme) =>
+                      theme.palette.mode === "dark"
+                        ? "rgba(6, 182, 212, 0.14)"
+                        : "#ecfeff",
                   }}
                 >
                   <Typography color="text.secondary">GST Amount</Typography>
@@ -1091,12 +1128,19 @@ export default function PharmacyPurchase() {
                 </Paper>
               </Grid>
 
-              <Grid size={{ xs: 12, md: 3 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <Paper
+                  elevation={0}
                   sx={{
                     p: 2,
                     textAlign: "center",
-                    bgcolor: "#fff7ed",
+                    borderRadius: "14px",
+                    border: "1px solid",
+                    borderColor: "divider",
+                    bgcolor: (theme) =>
+                      theme.palette.mode === "dark"
+                        ? "rgba(245, 158, 11, 0.14)"
+                        : "#fff7ed",
                   }}
                 >
                   <Typography color="text.secondary">Discount</Typography>
@@ -1111,12 +1155,19 @@ export default function PharmacyPurchase() {
                 </Paper>
               </Grid>
 
-              <Grid size={{ xs: 12, md: 3 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <Paper
+                  elevation={0}
                   sx={{
                     p: 2,
                     textAlign: "center",
-                    bgcolor: "#ecfdf5",
+                    borderRadius: "14px",
+                    border: "1px solid",
+                    borderColor: "divider",
+                    bgcolor: (theme) =>
+                      theme.palette.mode === "dark"
+                        ? "rgba(16, 185, 129, 0.14)"
+                        : "#ecfdf5",
                   }}
                 >
                   <Typography color="text.secondary">Net Amount</Typography>

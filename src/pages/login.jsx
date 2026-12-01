@@ -17,6 +17,7 @@ import AccountCircle from "@mui/icons-material/AccountCircle";
 import LockIcon from "@mui/icons-material/Lock";
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
+import LanguageSwitcher from "../components/LanguageSwitcher";
 
 export default function Login() {
   const [username, setUsername] = useState("");
@@ -112,6 +113,11 @@ export default function Login() {
         },
       }}
     >
+      {/* Top-right language switcher */}
+      <Box sx={{ position: "absolute", top: 16, right: 16, zIndex: 3 }}>
+        <LanguageSwitcher mode="light" />
+      </Box>
+
       {/* Changed maxWidth to "xs" to make the login panel smaller and sharper */}
       <Container
         maxWidth="xs"

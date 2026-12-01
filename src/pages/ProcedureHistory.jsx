@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
 import { useNavigate } from "react-router-dom";
+import FilterBar from "../components/FilterBar";
 
 import {
   Box,
@@ -43,6 +45,9 @@ export default function ProcedureHistory() {
   const [loading, setLoading] = useState(false);
 
   const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [paymentMode, setPaymentMode] = useState("ALL");
 
   const [page, setPage] = useState(0);
 
@@ -72,14 +77,32 @@ export default function ProcedureHistory() {
   useEffect(() => {
     setPage(0);
 
-    const filtered = bills.filter((bill) =>
-      (bill.billNo + bill.patientName + bill.mobile)
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-    );
+    const filtered = bills.filter((bill) => {
+      const matchesSearch =
+        !search ||
+        `${bill.billNo || ""} ${bill.patientName || ""} ${bill.mobile || ""}`
+          .toLowerCase()
+          .includes(search.toLowerCase());
+
+      const billTime = bill.billDate ? new Date(bill.billDate).getTime() : null;
+      const matchesFrom =
+        !fromDate ||
+        (billTime !== null &&
+          billTime >= new Date(`${fromDate}T00:00:00`).getTime());
+      const matchesTo =
+        !toDate ||
+        (billTime !== null &&
+          billTime <= new Date(`${toDate}T23:59:59`).getTime());
+
+      const matchesMode =
+        paymentMode === "ALL" ||
+        (bill.paymentMode || "").toUpperCase() === paymentMode;
+
+      return matchesSearch && matchesFrom && matchesTo && matchesMode;
+    });
 
     setFilteredBills(filtered);
-  }, [search, bills]);
+  }, [search, fromDate, toDate, paymentMode, bills]);
 
   const totalRevenue = useMemo(() => {
     return filteredBills.reduce(
@@ -181,7 +204,7 @@ export default function ProcedureHistory() {
       generatePDF(billData);
     } catch (err) {
       console.error(err);
-      alert("Failed to load bill details");
+      toast.error("Failed to load bill details");
     }
   };
 
@@ -271,13 +294,19 @@ export default function ProcedureHistory() {
     // PROCEDURE TABLE
     // ==========================
 
-    const body = (billData.items || []).map((item, index) => [
-      index + 1,
-      item.procedureName || "",
-      item.quantity || 0,
-      Number(item.amount || 0).toFixed(2),
-      Number(item.amount || 0).toFixed(2),
-    ]);
+    const body = (billData.items || []).map((item, index) => {
+      const qty = Number(item.quantity || 1);
+      const rate = Number(
+        item.unitPrice ?? (qty ? Number(item.amount || 0) / qty : item.amount || 0),
+      );
+      return [
+        index + 1,
+        item.procedureName || "",
+        qty,
+        rate.toFixed(2),
+        Number(item.amount || 0).toFixed(2),
+      ];
+    });
 
     autoTable(doc, {
       startY: y + 10,
@@ -553,28 +582,38 @@ export default function ProcedureHistory() {
       </Paper>
 
       {/* SEARCH */}
-
-      <Paper
-        sx={{
-          p: 2,
-          mb: 3,
+      <FilterBar
+        fromDate={fromDate}
+        onFromDateChange={setFromDate}
+        toDate={toDate}
+        onToDateChange={setToDate}
+        selects={[
+          {
+            label: "PAYMENT MODES",
+            value: paymentMode,
+            onChange: setPaymentMode,
+            options: [
+              { value: "ALL", label: "All modes" },
+              { value: "CASH", label: "CASH" },
+              { value: "UPI", label: "UPI" },
+              { value: "CARD", label: "CARD" },
+              { value: "SPLIT", label: "SPLIT" },
+            ],
+          },
+        ]}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search Bill No / Patient / Mobile"
+        onReset={() => {
+          setSearch("");
+          setFromDate("");
+          setToDate("");
+          setPaymentMode("ALL");
+          setPage(0);
+          loadBills();
         }}
-      >
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="Search Bill No / Patient / Mobile"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon />
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Paper>
+        onSearch={() => setPage(0)}
+      />
 
       {/* TABLE */}
 

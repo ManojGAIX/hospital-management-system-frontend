@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 
 import {
   Box,
@@ -56,7 +58,7 @@ export default function LabResultEntry() {
     try {
       const res = await api.get("/api/patients");
 
-      setPatients(res.data.data || []);
+      setPatients(sortNewestFirst(res.data.data || []));
     } catch (err) {
       console.error("Patients Load Error", err);
     }
@@ -76,7 +78,7 @@ export default function LabResultEntry() {
       );
 
       if (!patient) {
-        alert("Patient not found");
+        toast.error("Patient not found");
         return;
       }
 
@@ -84,14 +86,16 @@ export default function LabResultEntry() {
 
       const testRes = await api.get(`${API}/labtests/patient/${patient.id}`);
 
-      setTests(testRes.data);
+      setTests(
+        sortNewestFirst(testRes.data, ["testDate", "createdDate", "createdAt"]),
+      );
 
       setSelectedTest(null);
       setParameters([]);
     } catch (err) {
       console.error(err);
 
-      alert("Failed to load patient data");
+      toast.error("Failed to load patient data");
     }
   };
 
@@ -131,7 +135,7 @@ export default function LabResultEntry() {
       setParameters(rows);
     } catch (err) {
       console.error(err);
-      alert("Failed to load parameters");
+      toast.error("Failed to load parameters");
     }
   };
 
@@ -183,10 +187,10 @@ export default function LabResultEntry() {
         results: parameters,
       });
 
-      alert("Results Saved Successfully");
+      toast.success("Results Saved Successfully");
     } catch (err) {
       console.error(err);
-      alert("Save Failed");
+      toast.error("Save Failed");
     }
   };
 

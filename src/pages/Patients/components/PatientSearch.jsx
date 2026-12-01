@@ -1,17 +1,5 @@
 import React from "react";
-
-import {
-  Box,
-  Grid,
-  TextField,
-  MenuItem,
-  Button,
-  InputAdornment,
-} from "@mui/material";
-
-import SearchIcon from "@mui/icons-material/Search";
-import ClearIcon from "@mui/icons-material/Clear";
-
+import FilterBar from "../../../components/FilterBar";
 import { genderOptions } from "../utils/constants";
 
 export default function PatientSearch({
@@ -27,74 +15,31 @@ export default function PatientSearch({
   };
 
   return (
-    <Box
-      sx={{
-        mb: 3,
-        p: 2,
-        borderRadius: 3,
-        background: "#fff",
-        border: "1px solid #E5E7EB",
-      }}
-    >
-      <Grid container spacing={2} alignItems="flex-end">
-        <Grid size={{ xs: 12, md: 6 }}>
-          <TextField
-            fullWidth
-            label="Search"
-            placeholder="Search Name / Phone / Patient ID"
-            value={filters.search}
-            onChange={(e) =>
-              handleChange("search", e.target.value)
-            }
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon color="primary" />
-                </InputAdornment>
-              ),
-            }}
-          />
-        </Grid>
-
-        <Grid size={{ xs: 12, md: 3 }}>
-          <TextField
-            select
-            fullWidth
-            label="Gender"
-            value={filters.gender}
-            onChange={(e) =>
-              handleChange("gender", e.target.value)
-            }
-          >
-            <MenuItem value="">All</MenuItem>
-
-            {genderOptions.map((gender) => (
-              <MenuItem
-                key={gender}
-                value={gender}
-              >
-                {gender}
-              </MenuItem>
-            ))}
-          </TextField>
-        </Grid>
-
-        <Grid size={{ xs: 12, md: 3 }}>
-          <Button
-            fullWidth
-            variant="outlined"
-            startIcon={<ClearIcon />}
-            onClick={onClear}
-            sx={{
-              height: 56,
-              borderRadius: 2,
-              textTransform: "none",
-            }}
-          >
-            Clear
-          </Button>
-        </Grid>
-      </Grid>
-    </Box>
+    <FilterBar
+      fromDate={filters.fromDate}
+      onFromDateChange={(val) => handleChange("fromDate", val)}
+      toDate={filters.toDate}
+      onToDateChange={(val) => handleChange("toDate", val)}
+      selects={[
+        {
+          label: "GENDER",
+          value: filters.gender,
+          onChange: (val) => handleChange("gender", val),
+          minWidth: 185,
+          options: [
+            { value: "", label: "All Genders" },
+            ...genderOptions.map((gender) => ({
+              value: gender,
+              label: gender,
+            })),
+          ],
+        },
+      ]}
+      searchValue={filters.search}
+      onSearchChange={(val) => handleChange("search", val)}
+      searchPlaceholder="Search Name / Phone / Patient ID / City"
+      onReset={onClear}
+      onSearch={() => {}}
+    />
   );
 }

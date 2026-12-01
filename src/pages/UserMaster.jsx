@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 
 import {
   Box,
@@ -24,9 +26,6 @@ import PersonIcon from "@mui/icons-material/Person";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
-
-import Snackbar from "@mui/material/Snackbar";
-import Alert from "@mui/material/Alert";
 
 import api from "../services/api";
 
@@ -65,27 +64,13 @@ export default function UserMaster() {
     loadPrivileges();
   }, []);
 
-  const [notification, setNotification] = useState({
-      open: false,
-      message: "",
-      severity: "success",
-    });
-
-   const showNotification = (message, severity = "success") => {
-    setNotification({
-      open: true,
-      message,
-      severity,
-    });
-  };
-
   const loadPrivileges = async () => {
     try {
       setLoadingPrivileges(true);
 
       const res = await api.get("api/privileges");
- //     console.log("setPrivileges", res.data);
-//console.log(res.data);
+      //     console.log("setPrivileges", res.data);
+      //console.log(res.data);
       setPrivileges(res.data);
 
       groupPrivileges(res.data);
@@ -100,7 +85,7 @@ export default function UserMaster() {
 
       const res = await api.get("api/users");
 
-      setUsers(res.data);
+      setUsers(sortNewestFirst(res.data));
     } finally {
       setLoadingUsers(false);
     }
@@ -122,15 +107,15 @@ export default function UserMaster() {
   };
 
   const getPrivilegeLabel = (priv) => {
-  return (
-    priv.description ||
-    priv.pageName ||
-    priv.pageLink ||
-    priv.privilegeName ||
-    priv.module ||
-    "Unknown"
-  );
-};
+    return (
+      priv.description ||
+      priv.pageName ||
+      priv.pageLink ||
+      priv.privilegeName ||
+      priv.module ||
+      "Unknown"
+    );
+  };
 
   const filteredUsers = users.filter((user) =>
     (user.username || "").toLowerCase().includes(userSearch.toLowerCase()),
@@ -166,11 +151,8 @@ export default function UserMaster() {
     });
   };
 
-
   const handleModuleToggle = (module) => {
-    const modulePrivileges = groupedPrivileges[module].map(
-      (item) => item.id,
-    );
+    const modulePrivileges = groupedPrivileges[module].map((item) => item.id);
 
     const allSelected = modulePrivileges.every((id) =>
       selectedPrivileges.includes(id),
@@ -275,7 +257,6 @@ export default function UserMaster() {
     }
   };
 
-
   const saveUser = async () => {
     const payload = {
       username: userForm.username,
@@ -291,7 +272,7 @@ export default function UserMaster() {
       })),
     };
 
-    console.log("payload" , payload)
+    console.log("payload", payload);
     try {
       if (editingUserId) {
         await api.put(
@@ -299,23 +280,22 @@ export default function UserMaster() {
 
           payload,
         );
-        showNotification("User Updated Successfully", "success");
+        toast.success("User Updated Successfully");
       } else {
         await api.post(
           "api/users",
 
           payload,
         );
-        showNotification("User Saved Successfully", "success");
+        toast.success("User Saved Successfully");
       }
 
       loadUsers();
 
       setEditingUserId(null);
-
     } catch (error) {
       console.error("Save User Error", error);
-      showNotification("Failed to save user", "error");
+      toast.error("Failed to save user");
     }
   };
 
@@ -374,128 +354,113 @@ export default function UserMaster() {
   };
 
   return (
-    <Box sx={{ p: 3, background: "#F4F7FB", minHeight: "100vh" }}>
-      {/* HEADER */}
+    <Box
+      sx={{
+        p: { xs: 1.5, sm: 2.5 },
+        background: (theme) =>
+          theme.palette.mode === "dark" ? "transparent" : "#F4F7FB",
+        minHeight: "100vh",
+      }}
+    >
+      {/* KPI SUMMARY ROW */}
+      <Grid container spacing={2} mb={2.5}>
+        {[
+          {
+            label: "Total Users",
+            value: users.length,
+            gradient: "linear-gradient(135deg, #1E40AF 0%, #3B82F6 100%)",
+          },
+          {
+            label: "Active Users",
+            value: users.filter((u) => u.status === "ACTIVE").length,
+            gradient: "linear-gradient(135deg, #059669 0%, #22C55E 100%)",
+          },
+          {
+            label: "Administrators",
+            value: users.filter((u) => u.role === "ADMIN").length,
+            gradient: "linear-gradient(135deg, #D97706 0%, #F59E0B 100%)",
+          },
+          {
+            label: "Privileges",
+            value: privileges.length,
+            gradient: "linear-gradient(135deg, #6D28D9 0%, #8B5CF6 100%)",
+          },
+        ].map((kpi) => (
+          <Grid size={{ xs: 6, md: 3 }} key={kpi.label}>
+            <Paper
+              elevation={0}
+              sx={{
+                p: 2,
+                borderRadius: "16px",
+                background: kpi.gradient,
+                color: "#fff",
+                boxShadow: "0 8px 20px rgba(15,23,42,0.10)",
+              }}
+            >
+              <Typography
+                variant="caption"
+                sx={{
+                  color: "rgba(255,255,255,0.88)",
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                {kpi.label}
+              </Typography>
+              <Typography
+                variant="h4"
+                fontWeight={800}
+                sx={{ mt: 0.5, fontVariantNumeric: "tabular-nums" }}
+              >
+                {kpi.value}
+              </Typography>
+            </Paper>
+          </Grid>
+        ))}
+      </Grid>
 
-      <Stack
-        direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        mb={3}
-      >
-        <Box>
-          <Typography Typography variant="h4" fontWeight={800} color="#1E3A8A">
-            User Master
-          </Typography>
-
-          <Typography color="text.secondary">
-            Manage Users, Roles & Privilege Management
-          </Typography>
-        </Box>
-      </Stack>
-
-      <Stack direction={{ xs: "column", md: "row" }} spacing={2} mb={3}>
-        <Paper
-          sx={{
-            flex: 1,
-            p: 2,
-            borderRadius: 3,
-            background: "linear-gradient(135deg,#2563EB,#3B82F6)",
-            color: "#fff",
-          }}
-        >
-          <Typography variant="body2">Total Users</Typography>
-          <Typography variant="h4" fontWeight={700}>
-            {users.length}
-          </Typography>
-        </Paper>
-
-        <Paper
-          sx={{
-            flex: 1,
-            p: 2,
-            borderRadius: 3,
-            background: "linear-gradient(135deg,#16A34A,#22C55E)",
-            color: "#fff",
-          }}
-        >
-          <Typography variant="body2">Active Users</Typography>
-          <Typography variant="h4" fontWeight={700}>
-            {users.filter((u) => u.status === "ACTIVE").length}
-          </Typography>
-        </Paper>
-
-        <Paper
-          sx={{
-            flex: 1,
-            p: 2,
-            borderRadius: 3,
-            background: "linear-gradient(135deg,#F59E0B,#FBBF24)",
-            color: "#fff",
-          }}
-        >
-          <Typography variant="body2">Administrators</Typography>
-          <Typography variant="h4" fontWeight={700}>
-            {users.filter((u) => u.role === "ADMIN").length}
-          </Typography>
-        </Paper>
-
-        <Paper
-          sx={{
-            flex: 1,
-            p: 2,
-            borderRadius: 3,
-            background: "linear-gradient(135deg,#7C3AED,#8B5CF6)",
-            color: "#fff",
-          }}
-        >
-          <Typography variant="body2">Privileges</Typography>
-          <Typography variant="h4" fontWeight={700}>
-            {privileges.length}
-          </Typography>
-        </Paper>
-      </Stack>
-
-      <Divider sx={{ mb: 3 }} />
-
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "flex-end",
-          mb: 2,
-        }}
-      >
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={createNewUser}
-          sx={{
-            height: 46,
-            borderRadius: 3,
-            px: 3,
-            textTransform: "none",
-            fontWeight: 700,
-          }}
-        >
-          New User
-        </Button>
-      </Box>
-
-      <Grid container spacing={3}>
+      <Grid container spacing={2.5} alignItems="flex-start">
         {/* LEFT PANEL */}
-
         <Grid size={{ xs: 12, md: 4 }}>
           <Paper
+            elevation={0}
             sx={{
-              borderRadius: 4,
+              borderRadius: "16px",
               p: 2.5,
-              height: "82vh",
+              border: "1px solid",
+              borderColor: "divider",
+              bgcolor: "background.paper",
+              maxHeight: { md: "calc(100vh - 220px)" },
               overflow: "auto",
+              "& .MuiOutlinedInput-root": { borderRadius: "12px" },
             }}
           >
-            <Typography variant="h6" fontWeight={700} mb={2}>
-              Users
-            </Typography>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              mb={2}
+            >
+              <Typography variant="h6" fontWeight={700}>
+                Users ({filteredUsers.length})
+              </Typography>
+              <Button
+                variant="contained"
+                size="small"
+                startIcon={<AddIcon />}
+                onClick={createNewUser}
+                sx={{
+                  borderRadius: "10px",
+                  px: 1.75,
+                  textTransform: "none",
+                  fontWeight: 700,
+                  background: "linear-gradient(135deg, #1E40AF, #2563EB)",
+                }}
+              >
+                New User
+              </Button>
+            </Stack>
 
             <TextField
               fullWidth
@@ -503,33 +468,38 @@ export default function UserMaster() {
               placeholder="Search User..."
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon />
-                  </InputAdornment>
-                ),
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon />
+                    </InputAdornment>
+                  ),
+                },
               }}
             />
 
-            <Stack spacing={2} mt={3}>
+            <Stack spacing={1.5} mt={2.5}>
               {filteredUsers.length === 0 ? (
                 <Paper
+                  elevation={0}
                   sx={{
-                    p: 5,
+                    p: 4,
                     textAlign: "center",
-                    borderRadius: 3,
-                    background: "#F9FAFB",
+                    borderRadius: "14px",
+                    bgcolor: "action.hover",
                   }}
                 >
                   <PersonIcon
                     sx={{
-                      fontSize: 50,
-                      color: "#9CA3AF",
+                      fontSize: 44,
+                      color: "text.secondary",
                     }}
                   />
 
-                  <Typography mt={2}>No Users Found</Typography>
+                  <Typography mt={1.5} color="text.secondary">
+                    No Users Found
+                  </Typography>
                 </Paper>
               ) : (
                 filteredUsers.map((user) => (
@@ -538,19 +508,20 @@ export default function UserMaster() {
                     elevation={0}
                     onClick={() => editUser(user)}
                     sx={{
-                      p: 2,
+                      p: 1.75,
                       cursor: "pointer",
-                      borderRadius: 3,
+                      borderRadius: "14px",
                       border:
                         selectedUser?.id === user.id
-                          ? "2px solid #1976d2"
-                          : "1px solid #E5E7EB",
-
-                      transition: ".25s",
+                          ? "2px solid"
+                          : "1px solid",
+                      borderColor:
+                        selectedUser?.id === user.id ? "primary.main" : "divider",
+                      transition: "all .2s ease",
 
                       "&:hover": {
-                        borderColor: "#1976d2",
-                        transform: "translateY(-2px)",
+                        borderColor: "primary.main",
+                        transform: "translateY(-1px)",
                       },
                     }}
                   >
@@ -594,21 +565,25 @@ export default function UserMaster() {
 
         <Grid size={{ xs: 12, md: 8 }}>
           <Paper
+            elevation={0}
             sx={{
-              borderRadius: 4,
-              p: 3,
-              minHeight: "82vh",
+              borderRadius: "16px",
+              p: { xs: 2, sm: 3 },
+              border: "1px solid",
+              borderColor: "divider",
+              bgcolor: "background.paper",
+              "& .MuiOutlinedInput-root": { borderRadius: "12px" },
             }}
           >
-            <Stack direction="row" spacing={2} alignItems="center" mb={3}>
+            <Stack direction="row" spacing={2} alignItems="center" mb={2.5}>
               <Avatar
                 sx={{
-                  width: 60,
-                  height: 60,
-                  bgcolor: "#1976d2",
+                  width: 52,
+                  height: 52,
+                  background: "linear-gradient(135deg, #1E40AF, #2563EB)",
                 }}
               >
-                <PersonIcon fontSize="large" />
+                <PersonIcon />
               </Avatar>
 
               <Box>
@@ -616,7 +591,7 @@ export default function UserMaster() {
                   {editingUserId ? "Edit User" : "Create User"}
                 </Typography>
 
-                <Typography color="text.secondary">
+                <Typography variant="body2" color="text.secondary">
                   Configure user details and permissions
                 </Typography>
               </Box>
@@ -625,9 +600,10 @@ export default function UserMaster() {
             <Divider sx={{ mb: 3 }} />
 
             <Grid container spacing={2}>
-              <Grid xs={12} md={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Username"
                   name="username"
                   value={userForm.username}
@@ -635,9 +611,10 @@ export default function UserMaster() {
                 />
               </Grid>
 
-              <Grid xs={12} md={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Password"
                   type="password"
                   name="password"
@@ -646,10 +623,11 @@ export default function UserMaster() {
                 />
               </Grid>
 
-              <Grid xs={12} md={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   select
                   fullWidth
+                  size="small"
                   label="Role"
                   name="role"
                   value={userForm.role}
@@ -665,10 +643,11 @@ export default function UserMaster() {
                 </TextField>
               </Grid>
 
-              <Grid xs={12} md={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   select
                   fullWidth
+                  size="small"
                   label="Status"
                   name="status"
                   value={userForm.status}
@@ -681,20 +660,20 @@ export default function UserMaster() {
               </Grid>
             </Grid>
 
-            <Divider sx={{ my: 4 }} />
+            <Divider sx={{ my: 3 }} />
 
             {/* PART 3 WILL START HERE */}
 
-            <Box sx={{ mt: 4 }}>
+            <Box>
               <Typography variant="h6" fontWeight={700} mb={2}>
                 Privilege Management
               </Typography>
 
               <Stack
-                direction="row"
-                spacing={2}
-                alignItems="center"
-                sx={{ mb: 3 }}
+                direction={{ xs: "column", sm: "row" }}
+                spacing={1.5}
+                alignItems={{ xs: "stretch", sm: "center" }}
+                sx={{ mb: 2.5 }}
               >
                 <TextField
                   size="small"
@@ -702,28 +681,50 @@ export default function UserMaster() {
                   placeholder="Search Privilege..."
                   value={privilegeSearch}
                   onChange={(e) => setPrivilegeSearch(e.target.value)}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchIcon />
-                      </InputAdornment>
-                    ),
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon />
+                        </InputAdornment>
+                      ),
+                    },
                   }}
                 />
 
                 <Button
                   variant="outlined"
+                  size="small"
                   onClick={() =>
                     setSelectedPrivileges(privileges.map((p) => p.id))
                   }
+                  sx={{
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                    borderRadius: "10px",
+                    textTransform: "none",
+                    fontWeight: 700,
+                    px: 2,
+                    height: 40,
+                  }}
                 >
                   Select All
                 </Button>
 
                 <Button
                   variant="outlined"
+                  size="small"
                   color="error"
                   onClick={() => setSelectedPrivileges([])}
+                  sx={{
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                    borderRadius: "10px",
+                    textTransform: "none",
+                    fontWeight: 700,
+                    px: 2,
+                    height: 40,
+                  }}
                 >
                   Clear All
                 </Button>
@@ -732,7 +733,7 @@ export default function UserMaster() {
               <Paper
                 variant="outlined"
                 sx={{
-                  borderRadius: 3,
+                  borderRadius: "14px",
                   overflow: "hidden",
                 }}
               >
@@ -823,15 +824,12 @@ export default function UserMaster() {
 
             <Box
               sx={{
-                position: "sticky",
-                bottom: 0,
-                background: "#fff",
-                pt: 2,
-                pb: 1,
+                pt: 2.5,
                 mt: 3,
-                borderTop: "1px solid #E5E7EB",
+                borderTop: "1px solid",
+                borderColor: "divider",
                 display: "flex",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 alignItems: "center",
               }}
             >
@@ -841,15 +839,15 @@ export default function UserMaster() {
                 size="large"
                 onClick={saveUser}
                 sx={{
-                  px: 5,
-                  height: 48,
-                  borderRadius: 3,
+                  px: 4,
+                  height: 44,
+                  borderRadius: "12px",
                   textTransform: "none",
                   fontWeight: 700,
-                  background: "linear-gradient(135deg,#2563EB,#1D4ED8)",
+                  background: "linear-gradient(135deg,#1E40AF,#2563EB)",
 
                   "&:hover": {
-                    background: "linear-gradient(135deg,#1D4ED8,#1E40AF)",
+                    background: "linear-gradient(135deg,#1E3A8A,#1D4ED8)",
                   },
                 }}
               >
@@ -859,29 +857,6 @@ export default function UserMaster() {
           </Paper>
         </Grid>
       </Grid>
-
-      <Snackbar
-              open={notification.open}
-              autoHideDuration={3000}
-              onClose={() =>
-                setNotification({
-                  ...notification,
-                  open: false,
-                })
-              }
-              anchorOrigin={{
-                vertical: "top",
-                horizontal: "right",
-              }}
-            >
-              <Alert
-                severity={notification.severity}
-                variant="filled"
-                sx={{ width: "100%" }}
-              >
-                {notification.message}
-              </Alert>
-            </Snackbar>
     </Box>
   );
 }

@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   TextField,
   Button,
@@ -49,7 +51,7 @@ export default function Doctors() {
   const loadDoctors = async () => {
     try {
       const res = await getDoctors();
-      setDoctors(res.data);
+      setDoctors(sortNewestFirst(res.data));
     } catch (err) {
       console.error("Load error:", err);
     }
@@ -78,10 +80,10 @@ export default function Doctors() {
     try {
       if (editingId) {
         await updateDoctor(editingId, formData);
-        alert("Doctor profile updated successfully!");
+        toast.success("Doctor profile updated successfully!");
       } else {
         await createDoctor(formData);
-        alert("Doctor added to hospital registry!");
+        toast.success("Doctor added to hospital registry!");
       }
       resetForm();
       loadDoctors();
@@ -154,7 +156,7 @@ export default function Doctors() {
           <TextField
             label="Staff Name"
             name="name"
-            value={formData.name} 
+            value={formData.name}
             onChange={handleInputChange}
             sx={{ flex: 1, minWidth: "250px" }}
           />

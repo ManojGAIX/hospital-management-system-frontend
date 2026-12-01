@@ -4,6 +4,11 @@ const API = "/api/prescriptions";
 
 export const getPrescriptions = () => api.get(API);
 
+export const getPrescriptionById = (id) => api.get(`${API}/${id}`);
+
+export const getPrescriptionsByPatient = (patientId) =>
+  api.get(`${API}/patient/${patientId}`);
+
 export const createPrescription = (data) =>
   api.post(API, data);
 

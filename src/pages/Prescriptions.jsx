@@ -1,4 +1,7 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
+import FilterBar from "../components/FilterBar";
 
 import {
   Typography,
@@ -24,7 +27,6 @@ import {
   IconButton,
   Tooltip,
   Autocomplete,
-  Divider,
   Grid,
   InputAdornment,
   Stack,
@@ -38,15 +40,11 @@ import SearchIcon from "@mui/icons-material/Search";
 import EditIcon from "@mui/icons-material/Edit";
 import SaveIcon from "@mui/icons-material/Save";
 import LocalPharmacyIcon from "@mui/icons-material/LocalPharmacy";
-import MedicalServicesIcon from "@mui/icons-material/MedicalServices";
-import PersonSearchIcon from "@mui/icons-material/PersonSearch";
-import PlaylistAddCheckIcon from "@mui/icons-material/PlaylistAddCheck";
 import TipsAndUpdatesIcon from "@mui/icons-material/TipsAndUpdates";
 import DialogActions from "@mui/material/DialogActions";
 import CloseIcon from "@mui/icons-material/Close";
 
 import { getPatients } from "../api/patientApi";
-import { getDoctors } from "../api/doctorApi";
 import { getMedicines } from "../api/medicineApi";
 import { getMedicineLabel } from "../utils/medicineFormatter";
 
@@ -59,11 +57,8 @@ import Dialog from "@mui/material/Dialog";
 import DialogTitle from "@mui/material/DialogTitle";
 import DialogContent from "@mui/material/DialogContent";
 
-import Snackbar from "@mui/material/Snackbar";
-import Alert from "@mui/material/Alert";
-
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import PrescriptionPreview from "../components/prescription/PrescriptionPreview";
+import "../styles/prescriptionPrint.css";
 
 import Tabs from "@mui/material/Tabs";
 import Tab from "@mui/material/Tab";
@@ -106,8 +101,6 @@ const tableHeadSx = {
 
 export default function Prescriptions() {
   const [patients, setPatients] = useState([]);
-  const [visits, setVisits] = useState([]);
-  const [doctors, setDoctors] = useState([]);
   const [medicines, setMedicines] = useState([]);
 
   const [patientId, setPatientId] = useState("");
@@ -118,9 +111,11 @@ export default function Prescriptions() {
   const [tabValue, setTabValue] = useState(0);
   const [patientVisits, setPatientVisits] = useState([]);
   const [prescriptions, setPrescriptions] = useState([]);
-  const [dosage, setDosage] = useState("");
 
   const [search, setSearch] = useState("");
+  const [historyFromDate, setHistoryFromDate] = useState("");
+  const [historyToDate, setHistoryToDate] = useState("");
+  const [historyDoctor, setHistoryDoctor] = useState("ALL");
 
   const [page, setPage] = useState(0);
 
@@ -134,29 +129,16 @@ export default function Prescriptions() {
 
   const [editOpen, setEditOpen] = useState(false);
 
-  const [editingPrescription, setEditingPrescription] = useState(null);
-
   const [selectedMedicine, setSelectedMedicine] = useState(null);
+
+  // Ref to the Medicine search input so "Enter to add" can keep focus for fast entry.
+  const medicineInputRef = useRef(null);
 
   const [editPrescription, setEditPrescription] = useState(null);
 
   const [editItems, setEditItems] = useState([]);
 
   const [editSelectedMedicine, setEditSelectedMedicine] = useState(null);
-
-  const [notification, setNotification] = useState({
-    open: false,
-    message: "",
-    severity: "success",
-  });
-
-  const showNotification = (message, severity = "success") => {
-    setNotification({
-      open: true,
-      message,
-      severity,
-    });
-  };
 
   const handleEdit = (prescription) => {
     setEditPrescription(prescription);
@@ -184,7 +166,7 @@ export default function Prescriptions() {
 
   const addMedicineToEdit = () => {
     if (!editSelectedMedicine) {
-      showNotification("Please select a medicine", "warning");
+      toast.warning("Please select a medicine");
       return;
     }
 
@@ -193,7 +175,7 @@ export default function Prescriptions() {
     );
 
     if (exists) {
-      showNotification("Medicine already added", "warning");
+      toast.warning("Medicine already added");
       return;
     }
 
@@ -203,9 +185,10 @@ export default function Prescriptions() {
         medicineId: editSelectedMedicine.id,
         medicineName: editSelectedMedicine.medicineName,
         medicineLabel: getMedicineLabel(editSelectedMedicine),
-        dosage: "",
-        days: 1,
-        instructions: "",
+        dosage: "1-0-1",
+        days: 3,
+        instructions: "After Food",
+        remarks: "",
         quantity: 1,
         price: editSelectedMedicine.price || 0,
       },
@@ -213,12 +196,77 @@ export default function Prescriptions() {
 
     setEditSelectedMedicine(null);
 
-    showNotification("Medicine added successfully", "success");
+    toast.success("Medicine added successfully");
   };
 
   const handleView = (prescription) => {
     setSelectedPrescription(prescription);
     setViewOpen(true);
+  };
+
+  // ------------------------------------------------------------------
+  // Professional A4 print preview (Master prescription template)
+  // ------------------------------------------------------------------
+  const [rxPreview, setRxPreview] = useState(null);
+
+  const openRxPreview = (data) => {
+    setRxPreview(data);
+  };
+
+  const closeRxPreview = () => setRxPreview(null);
+
+  // Build preview data from the current in-progress entry form.
+  const previewCurrentDraft = () => {
+    const p = selectedPatient || {};
+    const draftItems = prescriptionItems.map((it) => ({
+      ...it,
+      key: it.key || `rx-${it.medicineId}-${Date.now()}-${Math.random()}`,
+    }));
+    if (!draftItems.length) {
+      toast.warning("Add at least one medicine before previewing.");
+      return;
+    }
+    openRxPreview({
+      patient: {
+        name: patientName || p.name,
+        patientCode: p.patientCode,
+        id: patientId,
+        age: p.age,
+        gender: p.gender,
+        phone: p.phone,
+      },
+      visitNumber: selectedVisit?.visitNumber || "",
+      doctorName,
+      date: new Date().toISOString(),
+      items: draftItems,
+      notes,
+    });
+  };
+
+  // Build preview data from a saved / historical prescription.
+  const previewSaved = (prescription) => {
+    const p = patients.find(
+      (pt) => String(pt.id) === String(prescription.patientId),
+    );
+    const rxItems = (prescription.items || []).map((it, i) => ({
+      ...it,
+      key: it.key || `hx-${prescription.id}-${i}`,
+    }));
+    openRxPreview({
+      patient: {
+        name: prescription.patientName || p?.name,
+        patientCode: p?.patientCode,
+        id: prescription.patientId,
+        age: p?.age,
+        gender: p?.gender,
+        phone: p?.phone,
+      },
+      visitNumber: prescription.visitNumber || "",
+      doctorName: prescription.doctorName,
+      date: prescription.prescriptionDate,
+      items: rxItems,
+      notes: prescription.notes,
+    });
   };
 
   // Dosage Options
@@ -231,53 +279,60 @@ export default function Prescriptions() {
     { label: "SOS (As Needed)", value: "SOS" },
   ];
 
+  const calculatePrescriptionQuantity = (dosage, days) => {
+    const duration = Math.max(Number(days) || 0, 0);
+    const doses = String(dosage || "")
+      .split(/[-+\/]/)
+      .map((part) => Number(part.trim()))
+      .filter((dose) => Number.isFinite(dose));
+    const dailyDose =
+      doses.length > 0 ? doses.reduce((sum, dose) => sum + dose, 0) : 1;
+
+    return Math.max(Math.ceil(dailyDose * duration), 1);
+  };
+
   const [medicineForm, setMedicineForm] = useState({
     medicineId: "",
     medicineName: "",
-    dosage: "",
-    days: "",
-    instructions: "",
-    quantity: 1,
+    dosage: "1-0-1",
+    days: 3,
+    instructions: "After Food",
+    remarks: "",
+    quantity: calculatePrescriptionQuantity("1-0-1", 3),
     price: 0,
   });
-
-  useEffect(() => {
-    loadData();
-  }, []);
 
   const loadData = async () => {
     try {
       const patientRes = await getPatients();
-      const doctorRes = await getDoctors();
       const medicineRes = await getMedicines();
       const prescriptionRes = await getPrescriptions();
 
-      setPatients(patientRes.data.data || []);
-      setDoctors(doctorRes.data || doctorRes);
-      setMedicines(medicineRes.data || medicineRes);
-      setPrescriptions(prescriptionRes.data || prescriptionRes);
+      setPatients(sortNewestFirst(patientRes.data.data || []));
+      setMedicines(sortNewestFirst(medicineRes.data || medicineRes));
+      setPrescriptions(
+        sortNewestFirst(prescriptionRes.data || prescriptionRes, [
+          "prescriptionDate",
+          "createdDate",
+          "createdAt",
+        ]),
+      );
     } catch (err) {
       console.error(err);
     }
   };
 
-  const payload = {
-    patientId,
-
-    visitId,
-
-    patientName,
-
-    doctorName,
-
-    notes,
-
-    items: prescriptionItems,
-  };
+  useEffect(() => {
+    // Defer so setState calls never run synchronously inside the effect body.
+    const id = setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => clearTimeout(id);
+  }, []);
 
   const addMedicine = () => {
     if (!medicineForm.medicineId) {
-      showNotification("Please select a medicine", "warning");
+      toast.warning("Please select a medicine");
       return;
     }
 
@@ -287,14 +342,20 @@ export default function Prescriptions() {
     );
 
     if (exists) {
-      showNotification("Medicine already added to prescription", "warning");
+      toast.warning("Medicine already added to prescription");
       return;
     }
+
+    const quantity = calculatePrescriptionQuantity(
+      medicineForm.dosage,
+      medicineForm.days,
+    );
 
     setPrescriptionItems([
       ...prescriptionItems,
       {
         ...medicineForm,
+        quantity,
         medicineLabel: getMedicineLabel({
           dosageType: selectedMedicine?.dosageType,
           medicineName: medicineForm.medicineName,
@@ -308,30 +369,36 @@ export default function Prescriptions() {
     setMedicineForm({
       medicineId: "",
       medicineName: "",
-      dosage: "",
-      days: "",
-      instructions: "",
-      quantity: 1,
+      dosage: "1-0-1",
+      days: 3,
+      instructions: "After Food",
+      remarks: "",
+      quantity: calculatePrescriptionQuantity("1-0-1", 3),
       price: 0,
     });
 
-    showNotification("Medicine added successfully", "success");
+    toast.success("Medicine added successfully");
+
+    // Keep focus on the medicine search box for fast multi-add entry.
+    setTimeout(() => {
+      if (medicineInputRef.current) medicineInputRef.current.focus();
+    }, 0);
   };
 
   const handleSave = async () => {
     try {
       if (!patientId) {
-        alert("Select Patient");
+        toast.warning("Select Patient");
         return;
       }
 
       if (!visitId) {
-        alert("Select Visit");
+        toast.warning("Select Visit");
         return;
       }
 
       if (prescriptionItems.length === 0) {
-        alert("Add at least one medicine");
+        toast.warning("Add at least one medicine");
         return;
       }
 
@@ -346,22 +413,50 @@ export default function Prescriptions() {
 
       await createPrescription(payload);
 
-      showNotification("Prescription saved successfully", "success");
+      toast.success("Prescription saved successfully");
 
       setPrescriptionItems([]);
       setNotes("");
+      setPatientId("");
+      setPatientName("");
+      setPatientVisits([]);
+      setVisitId("");
+      setDoctorName("");
+      setSelectedMedicine(null);
 
       loadData();
     } catch (err) {
       console.error(err);
-      showNotification("Failed to save prescription", "error");
+      toast.error("Failed to save prescription");
     }
   };
 
   const filteredPrescriptions = prescriptions
-    .filter((p) =>
-      (p.patientName || "").toLowerCase().includes(search.toLowerCase()),
-    )
+    .filter((p) => {
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        (p.patientName || "").toLowerCase().includes(q) ||
+        (p.doctorName || "").toLowerCase().includes(q) ||
+        `rx-${p.id}`.includes(q);
+
+      const rxTime = p.prescriptionDate
+        ? new Date(p.prescriptionDate).getTime()
+        : null;
+      const matchesFrom =
+        !historyFromDate ||
+        (rxTime !== null &&
+          rxTime >= new Date(`${historyFromDate}T00:00:00`).getTime());
+      const matchesTo =
+        !historyToDate ||
+        (rxTime !== null &&
+          rxTime <= new Date(`${historyToDate}T23:59:59`).getTime());
+
+      const matchesDoctor =
+        historyDoctor === "ALL" || p.doctorName === historyDoctor;
+
+      return matchesSearch && matchesFrom && matchesTo && matchesDoctor;
+    })
     .sort((a, b) => b.id - a.id);
 
   const selectedPatient = patients.find(
@@ -424,6 +519,22 @@ export default function Prescriptions() {
     });
   };
 
+  // Repeat Last RX â€” copies the most recent prescription's medicines into the current
+  // form so the doctor just tweaks a couple of lines instead of re-typing everything.
+  const repeatLastRx = () => {
+    const last = [...prescriptions].sort(
+      (a, b) => Number(b.id) - Number(a.id),
+    )[0];
+    if (!last || !Array.isArray(last.items) || last.items.length === 0) {
+      toast.info("No previous prescription available to repeat");
+      return;
+    }
+    // Load the most recent RX medicines for review â€” items are patient-agnostic, so the
+    // doctor can quickly clear or tweak any entries they don't want.
+    setPrescriptionItems(last.items.map((it) => ({ ...it })));
+    toast.success(`Loaded ${last.items.length} medicine(s) from last RX`);
+  };
+
   const handleDelete = async (id) => {
     if (!window.confirm("Delete this prescription?")) {
       return;
@@ -432,13 +543,13 @@ export default function Prescriptions() {
     try {
       await deletePrescription(id);
 
-      showNotification("Prescription deleted successfully", "success");
+      toast.success("Prescription deleted successfully");
 
       loadData();
     } catch (err) {
       console.error(err);
 
-      alert("Failed to delete prescription");
+      toast.error("Failed to delete prescription");
     }
   };
 
@@ -452,7 +563,7 @@ export default function Prescriptions() {
 
       await updatePrescription(editPrescription.id, payload);
 
-      showNotification("Prescription updated successfully", "success");
+      toast.success("Prescription updated successfully");
 
       setEditOpen(false);
 
@@ -460,317 +571,7 @@ export default function Prescriptions() {
     } catch (err) {
       console.error(err);
 
-      showNotification("Failed to update prescription", "error");
-    }
-  };
-
-  const generatePrescriptionPDF = async (prescription) => {
-    try {
-      const doc = new jsPDF();
-
-      const img = new Image();
-      img.src = "/logo.png";
-
-      img.onload = () => {
-        // ============================================
-        // HOSPITAL HEADER
-        // ============================================
-
-        const logoWidth = 160;
-        const logoHeight = 36;
-
-        const pageWidth = doc.internal.pageSize.getWidth();
-        const centerX = pageWidth / 2;
-
-        // Hospital Logo
-        doc.addImage(
-          img,
-          "PNG",
-          (pageWidth - logoWidth) / 2,
-          6,
-          logoWidth,
-          logoHeight,
-        );
-
-        // Address
-        doc.setFontSize(9);
-        doc.setTextColor(80);
-        doc.setFont(undefined, "normal");
-
-        doc.text(
-          "Madhav Hospital Premises, Near Kanni Towers, Railway Station Road, Indi - 586209",
-          centerX,
-          46,
-          {
-            align: "center",
-          },
-        );
-
-        doc.text(
-          "Ph: +91 73538 20079 | Email: info@madhavhospital.com",
-          centerX,
-          55,
-          { align: "center" },
-        );
-
-        // Divider Line
-        doc.setDrawColor(30, 58, 138);
-        doc.setLineWidth(0.8);
-        doc.line(10, 62, 200, 62);
-
-        // ============================================
-        // TITLE
-        // ============================================
-
-        doc.setFontSize(18);
-        doc.setTextColor(30, 58, 138);
-        doc.setFont(undefined, "bold");
-
-        doc.text("PRESCRIPTION", 105, 74, {
-          align: "center",
-        });
-
-        doc.setFontSize(10);
-
-        doc.text(`Prescription No : RX-${prescription.id}`, 15, 80);
-
-        // ============================================
-        // PATIENT DETAILS
-        // ============================================
-
-        let y = 92;
-
-        doc.setFontSize(12);
-        doc.setTextColor(0);
-
-        // --------------------------------------------
-        // Row 1
-        // --------------------------------------------
-
-        doc.setFont(undefined, "bold");
-        doc.text("Patient Name", 15, y);
-        doc.text(":", 55, y);
-
-        doc.setFont(undefined, "normal");
-        doc.text(prescription.patientName || "-", 60, y);
-
-        doc.setFont(undefined, "bold");
-        doc.text("Doctor", 125, y);
-        doc.text(":", 155, y);
-
-        doc.setFont(undefined, "normal");
-        doc.text(prescription.doctorName || "-", 160, y);
-
-        // --------------------------------------------
-        // Row 2
-        // --------------------------------------------
-
-        y += 12;
-
-        doc.setFont(undefined, "bold");
-        doc.text("PRN", 15, y);
-        doc.text(":", 55, y);
-
-        doc.setFont(undefined, "normal");
-
-        doc.text(
-          `PRN${String(prescription.patientId || 0).padStart(4, "0")}`,
-          60,
-          y,
-        );
-
-        doc.setFont(undefined, "bold");
-        doc.text("Date", 125, y);
-        doc.text(":", 155, y);
-
-        doc.setFont(undefined, "normal");
-
-        doc.text(formatDateTime(prescription.prescriptionDate), 160, y);
-
-        // --------------------------------------------
-        // Row 3
-        // --------------------------------------------
-
-        y += 12;
-
-        doc.setFont(undefined, "bold");
-        doc.text("Visit Number", 15, y);
-        doc.text(":", 55, y);
-
-        doc.setFont(undefined, "normal");
-        doc.text(prescription.visitNumber || "-", 60, y);
-
-        doc.setFont(undefined, "bold");
-        doc.text("Visit Type", 125, y);
-        doc.text(":", 155, y);
-
-        doc.setFont(undefined, "normal");
-        doc.text(prescription.visitType || "OP", 160, y);
-
-        // ============================================
-        // DIVIDER
-        // ============================================
-
-        y += 10;
-
-        doc.setDrawColor(180);
-        doc.line(10, y, 200, y);
-
-        // ============================================
-        // MEDICINE TABLE
-        // ============================================
-
-        autoTable(doc, {
-          startY: y + 8,
-
-          head: [["#", "MEDICINE", "DOSAGE", "DURATION", "INSTRUCTIONS"]],
-
-          body:
-            prescription.items?.map((item, index) => [
-              index + 1,
-              item.medicineLabel || item.medicineName,
-              item.dosage,
-              `${item.days} Day(s)`,
-              item.instructions || "-",
-            ]) || [],
-
-          theme: "grid",
-
-          headStyles: {
-            fillColor: [30, 58, 138],
-            textColor: 255,
-            fontStyle: "bold",
-            halign: "center",
-          },
-
-          styles: {
-            fontSize: 10,
-            cellPadding: 4,
-          },
-
-          bodyStyles: {
-            textColor: 40,
-          },
-
-          columnStyles: {
-            0: {
-              halign: "center",
-              cellWidth: 12,
-            },
-
-            1: {
-              cellWidth: 50,
-            },
-
-            2: {
-              halign: "center",
-              cellWidth: 45,
-            },
-
-            3: {
-              halign: "center",
-              cellWidth: 30,
-            },
-
-            4: {
-              cellWidth: 50,
-            },
-          },
-        });
-
-        // ============================================
-        // NOTES SECTION
-        // ============================================
-
-        const finalY = doc.lastAutoTable.finalY + 15;
-
-        doc.setFont(undefined, "bold");
-        doc.setFontSize(12);
-
-        doc.text("Doctor Notes:", 15, finalY);
-
-        doc.setFont(undefined, "normal");
-        doc.setFontSize(10);
-
-        const notes =
-          prescription.notes || "Take medicines as advised by your doctor.";
-
-        const splitNotes = doc.splitTextToSize(notes, 170);
-
-        doc.text(splitNotes, 15, finalY + 8);
-
-        // ============================================
-        // GENERAL INSTRUCTIONS
-        // ============================================
-
-        const instructionY = finalY + 25;
-
-        doc.setFont(undefined, "bold");
-
-        doc.text("General Instructions:", 15, instructionY);
-
-        doc.setFont(undefined, "normal");
-
-        doc.text("Take medicines on time.", 15, instructionY + 8);
-
-        doc.text(
-          "Complete the full course of medication.",
-          15,
-          instructionY + 16,
-        );
-
-        doc.text(
-          "Contact your doctor if symptoms persist.",
-          15,
-          instructionY + 24,
-        );
-
-        // ============================================
-        // SIGNATURE SECTION
-        // ============================================
-
-        const signatureY = instructionY + 50;
-
-        doc.line(130, signatureY, 190, signatureY);
-
-        doc.setFont(undefined, "bold");
-        doc.setFontSize(11);
-
-        doc.text(prescription.doctorName || "Doctor", 145, signatureY + 8);
-
-        doc.setFont(undefined, "normal");
-
-        doc.text("Consultant Doctor", 145, signatureY + 16);
-
-        // ============================================
-        // FOOTER
-        // ============================================
-
-        const pageHeight = doc.internal.pageSize.height;
-
-        doc.setFontSize(8);
-
-        doc.setTextColor(120);
-
-        doc.text(
-          "Generated from Hospital Management System",
-          105,
-          pageHeight - 10,
-          {
-            align: "center",
-          },
-        );
-
-        // ============================================
-        // SAVE
-        // ============================================
-
-        doc.save(`Prescription_${prescription.visitNumber}.pdf`);
-      };
-    } catch (error) {
-      console.error(error);
-
-      alert("Failed to generate prescription PDF");
+      toast.error("Failed to update prescription");
     }
   };
 
@@ -789,33 +590,6 @@ export default function Prescriptions() {
           alignItems={{ xs: "stretch", md: "center" }}
           spacing={2}
         >
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <Avatar
-              sx={{
-                bgcolor: "#dbeafe",
-                color: palette.blue,
-                width: 54,
-                height: 54,
-              }}
-            >
-              <HistoryEduIcon />
-            </Avatar>
-            <Box>
-              <Typography
-                variant="h4"
-                sx={{ color: palette.ink, fontWeight: 950, letterSpacing: 0 }}
-              >
-                Prescription Desk
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{ color: palette.muted, fontWeight: 750 }}
-              >
-                Fast medicine entry with patient visit context, presets, notes,
-                print and history in one workflow.
-              </Typography>
-            </Box>
-          </Stack>
           <Tabs
             value={tabValue}
             onChange={(e, v) => setTabValue(v)}
@@ -836,236 +610,188 @@ export default function Prescriptions() {
 
       {tabValue === 0 && (
         <Stack spacing={2.25}>
-          <Grid container spacing={2} alignItems="stretch">
-            <Grid size={{ xs: 12, md: 4 }}>
-              <Card elevation={0} sx={{ ...panelSx, height: "100%" }}>
-                <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    sx={{ mb: 1.5 }}
-                  >
-                    <Avatar sx={{ bgcolor: "#e0f2fe", color: palette.cyan }}>
-                      <PersonSearchIcon />
-                    </Avatar>
-                    <Box>
-                      <Typography
-                        variant="subtitle1"
-                        sx={{ fontWeight: 950, color: palette.ink }}
-                      >
-                        Patient
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        sx={{ color: palette.muted, fontWeight: 800 }}
-                      >
-                        Search PRN or name
-                      </Typography>
-                    </Box>
-                  </Stack>
-                  <Autocomplete
-                    options={patients}
-                    getOptionLabel={(option) =>
-                      `${option.patientCode || ""} - ${option.name || ""}`
+          <Paper
+            elevation={0}
+            sx={{
+              ...panelSx,
+              p: { xs: 2, md: 2.5 },
+              borderRadius: "16px",
+            }}
+          >
+            <Grid container spacing={2} alignItems="flex-start">
+              <Grid size={{ xs: 12, md: 4 }}>
+                <Autocomplete
+                  size="small"
+                  options={patients}
+                  getOptionLabel={(option) =>
+                    `${option.patientCode || ""} - ${option.name || ""}`
+                  }
+                  value={
+                    patients.find(
+                      (p) => String(p.id) === String(patientId),
+                    ) || null
+                  }
+                  onChange={async (event, value) => {
+                    if (!value) {
+                      setPatientId("");
+                      setPatientName("");
+                      setPatientVisits([]);
+                      setVisitId("");
+                      setDoctorName("");
+                      return;
                     }
-                    value={
-                      patients.find(
-                        (p) => String(p.id) === String(patientId),
-                      ) || null
+                    setPatientId(value.id);
+                    setPatientName(value.name);
+                    const res = await api.get(
+                      `/api/visits/active/${value.id}`,
+                    );
+                    const activeVisits = res.data || [];
+                    setPatientVisits(activeVisits);
+                    // Auto-select the current active visit and its doctor so the
+                    // doctor doesn't have to pick them manually.
+                    if (activeVisits.length > 0) {
+                      setVisitId(activeVisits[0].id);
+                      setDoctorName(activeVisits[0].doctorName || "");
                     }
-                    onChange={async (event, value) => {
-                      if (!value) {
-                        setPatientId("");
-                        setPatientName("");
-                        setPatientVisits([]);
-                        setVisitId("");
-                        setDoctorName("");
-                        return;
-                      }
-                      setPatientId(value.id);
-                      setPatientName(value.name);
-                      const res = await api.get(
-                        `/api/visits/active/${value.id}`,
-                      );
-                      setPatientVisits(res.data || []);
-                    }}
-                    sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
-                    renderInput={(params) => (
-                      <TextField {...params} label="Patient" fullWidth />
-                    )}
-                  />
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    sx={{ mt: 1.5 }}
-                    flexWrap="wrap"
-                    useFlexGap
-                  >
-                    <Chip
-                      size="small"
-                      label={selectedPatient?.patientCode || "No PRN"}
-                      sx={{ fontWeight: 850 }}
-                    />
-                    <Chip
-                      size="small"
-                      label={selectedPatient?.phone || "No phone"}
-                      variant="outlined"
-                      sx={{ fontWeight: 850 }}
-                    />
-                  </Stack>
-                </CardContent>
-              </Card>
+                  }}
+                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
+                  renderInput={(params) => (
+                    <TextField {...params} label="Patient" fullWidth />
+                  )}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, md: 4 }}>
+                <Autocomplete
+                  size="small"
+                  options={patientVisits}
+                  getOptionLabel={(option) => option.visitNumber || ""}
+                  value={
+                    patientVisits.find(
+                      (v) => String(v.id) === String(visitId),
+                    ) || null
+                  }
+                  onChange={(e, visit) => {
+                    if (!visit) {
+                      setVisitId("");
+                      setDoctorName("");
+                      return;
+                    }
+                    setVisitId(visit.id);
+                    setDoctorName(visit.doctorName || "");
+                  }}
+                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
+                  renderInput={(params) => (
+                    <TextField {...params} label="Visit" fullWidth />
+                  )}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, md: 4 }}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  label="Doctor"
+                  value={doctorName}
+                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
+                  InputProps={{ readOnly: true }}
+                />
+              </Grid>
             </Grid>
 
-            <Grid size={{ xs: 12, md: 4 }}>
-              <Card elevation={0} sx={{ ...panelSx, height: "100%" }}>
-                <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    sx={{ mb: 1.5 }}
-                  >
-                    <Avatar sx={{ bgcolor: "#ecfdf5", color: palette.green }}>
-                      <MedicalServicesIcon />
-                    </Avatar>
-                    <Box>
-                      <Typography
-                        variant="subtitle1"
-                        sx={{ fontWeight: 950, color: palette.ink }}
-                      >
-                        Active Visit
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        sx={{ color: palette.muted, fontWeight: 800 }}
-                      >
-                        Select consultation
-                      </Typography>
-                    </Box>
-                  </Stack>
-                  <Autocomplete
-                    options={patientVisits}
-                    getOptionLabel={(option) => option.visitNumber || ""}
-                    value={
-                      patientVisits.find(
-                        (v) => String(v.id) === String(visitId),
-                      ) || null
-                    }
-                    onChange={(e, visit) => {
-                      if (!visit) {
-                        setVisitId("");
-                        setDoctorName("");
-                        return;
-                      }
-                      setVisitId(visit.id);
-                      setDoctorName(visit.doctorName || "");
-                    }}
-                    sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
-                    renderInput={(params) => (
-                      <TextField {...params} label="Visit" fullWidth />
-                    )}
-                  />
-                  <Typography
-                    variant="body2"
-                    sx={{ color: palette.muted, fontWeight: 800, mt: 1.5 }}
-                  >
-                    {selectedVisit
-                      ? `Visit: ${selectedVisit.visitNumber || "-"}`
-                      : "Choose patient to load active visits"}
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Grid>
+            <Stack
+              direction="row"
+              spacing={1}
+              flexWrap="wrap"
+              useFlexGap
+              alignItems="center"
+              sx={{
+                mt: 1.75,
+                pt: 1.5,
+                borderTop: "1px solid #f1f5f9",
+              }}
+            >
+              <Chip
+                size="small"
+                label={selectedPatient?.patientCode || "No PRN"}
+                sx={{ fontWeight: 700, borderRadius: "8px" }}
+              />
+              <Chip
+                size="small"
+                label={selectedPatient?.phone || "No phone"}
+                variant="outlined"
+                sx={{ fontWeight: 700, borderRadius: "8px" }}
+              />
+              <Chip
+                size="small"
+                label={
+                  selectedVisit
+                    ? `Visit: ${selectedVisit.visitNumber || "-"}`
+                    : "Choose patient to load active visits"
+                }
+                variant="outlined"
+                sx={{ fontWeight: 600, borderRadius: "8px" }}
+              />
+              <Box sx={{ flex: 1 }} />
+              <Chip
+                color={patientId ? "success" : "default"}
+                size="small"
+                label={patientId ? "Patient selected" : "Patient pending"}
+                sx={{ fontWeight: 700, borderRadius: "8px" }}
+              />
+              <Chip
+                color={visitId ? "success" : "default"}
+                size="small"
+                label={visitId ? "Visit selected" : "Visit pending"}
+                sx={{ fontWeight: 700, borderRadius: "8px" }}
+              />
+              <Chip
+                color={prescriptionItems.length ? "success" : "default"}
+                size="small"
+                label={`${prescriptionItems.length} medicines`}
+                sx={{ fontWeight: 700, borderRadius: "8px" }}
+              />
+            </Stack>
+          </Paper>
 
-            <Grid size={{ xs: 12, md: 4 }}>
-              <Card elevation={0} sx={{ ...panelSx, height: "100%" }}>
-                <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    alignItems="center"
-                    sx={{ mb: 1.5 }}
-                  >
-                    <Avatar sx={{ bgcolor: "#fef3c7", color: palette.amber }}>
-                      <PlaylistAddCheckIcon />
-                    </Avatar>
-                    <Box>
-                      <Typography
-                        variant="subtitle1"
-                        sx={{ fontWeight: 950, color: palette.ink }}
-                      >
-                        Ready Check
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        sx={{ color: palette.muted, fontWeight: 800 }}
-                      >
-                        Doctor and medicines
-                      </Typography>
-                    </Box>
-                  </Stack>
-                  <TextField
-                    fullWidth
-                    label="Doctor"
-                    value={doctorName}
-                    sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
-                    InputProps={{ readOnly: true }}
-                  />
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    sx={{ mt: 1.5 }}
-                    flexWrap="wrap"
-                    useFlexGap
-                  >
-                    <Chip
-                      color={patientId ? "success" : "default"}
-                      size="small"
-                      label={patientId ? "Patient selected" : "Patient pending"}
-                      sx={{ fontWeight: 850 }}
-                    />
-                    <Chip
-                      color={visitId ? "success" : "default"}
-                      size="small"
-                      label={visitId ? "Visit selected" : "Visit pending"}
-                      sx={{ fontWeight: 850 }}
-                    />
-                    <Chip
-                      color={prescriptionItems.length ? "success" : "default"}
-                      size="small"
-                      label={`${prescriptionItems.length} medicines`}
-                      sx={{ fontWeight: 850 }}
-                    />
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
-          </Grid>
-
-          <Paper elevation={0} sx={{ ...panelSx, p: { xs: 2, md: 2.5 } }}>
+          <Paper
+            elevation={0}
+            sx={{
+              ...panelSx,
+              p: { xs: 2, md: 2.5 },
+              borderRadius: "16px",
+            }}
+          >
             <Stack
               direction={{ xs: "column", md: "row" }}
               justifyContent="space-between"
+              alignItems={{ xs: "flex-start", md: "center" }}
               spacing={1.5}
               sx={{ mb: 2 }}
             >
-              <Box>
-                <Typography
-                  variant="h6"
-                  sx={{ color: palette.ink, fontWeight: 950 }}
-                >
-                  Add Medicine
-                </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ color: palette.muted, fontWeight: 750 }}
-                >
-                  Use presets to fill dosage, days and instructions quickly.
-                </Typography>
-              </Box>
+              <Typography
+                variant="h6"
+                sx={{ color: palette.ink, fontWeight: 700 }}
+              >
+                Add Medicine
+              </Typography>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<HistoryEduIcon sx={{ fontSize: 16 }} />}
+                  onClick={repeatLastRx}
+                  sx={{
+                    fontWeight: 700,
+                    textTransform: "none",
+                    borderRadius: "10px",
+                    color: palette.blue,
+                    borderColor: palette.blue,
+                    minHeight: 32,
+                  }}
+                >
+                  Repeat Last Rx
+                </Button>
                 {quickPresets.map((preset) => (
                   <Chip
                     key={preset.label}
@@ -1073,7 +799,8 @@ export default function Prescriptions() {
                     label={preset.label}
                     onClick={() => applyQuickPreset(preset)}
                     sx={{
-                      fontWeight: 850,
+                      fontWeight: 700,
+                      borderRadius: "10px",
                       bgcolor: preset.bg,
                       color: preset.color,
                       border: `1px solid ${preset.color}22`,
@@ -1083,9 +810,10 @@ export default function Prescriptions() {
               </Stack>
             </Stack>
 
-            <Grid container spacing={2} alignItems="center">
-              <Grid size={{ xs: 12, lg: 4 }}>
+            <Grid container spacing={1.5} alignItems="flex-start">
+              <Grid size={{ xs: 12, md: 5 }}>
                 <Autocomplete
+                  size="small"
                   value={selectedMedicine}
                   options={medicines}
                   getOptionLabel={(option) => getMedicineLabel(option) || ""}
@@ -1113,11 +841,20 @@ export default function Prescriptions() {
                       <strong>(Stock: {option.stockQuantity || 0})</strong>
                     </li>
                   )}
-                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
+                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
                   renderInput={(params) => (
                     <TextField
                       {...params}
                       label="Medicine"
+                      inputRef={medicineInputRef}
+                      onKeyDown={(e) => {
+                        // Fast entry: pressing Enter adds the current selection and
+                        // keeps the cursor in the search box for the next medicine.
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addMedicine();
+                        }
+                      }}
                       helperText={
                         selectedMedicine
                           ? `Available stock: ${selectedMedicineStock}`
@@ -1128,17 +865,21 @@ export default function Prescriptions() {
                 />
               </Grid>
 
-              <Grid size={{ xs: 12, sm: 6, lg: 2 }}>
-                <FormControl fullWidth>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <FormControl fullWidth size="small">
                   <InputLabel>Dosage</InputLabel>
                   <Select
                     value={medicineForm.dosage}
                     label="Dosage"
-                    sx={{ borderRadius: 2 }}
+                    sx={{ borderRadius: "10px" }}
                     onChange={(e) =>
                       setMedicineForm({
                         ...medicineForm,
                         dosage: e.target.value,
+                        quantity: calculatePrescriptionQuantity(
+                          e.target.value,
+                          medicineForm.days,
+                        ),
                       })
                     }
                   >
@@ -1151,26 +892,49 @@ export default function Prescriptions() {
                 </FormControl>
               </Grid>
 
-              <Grid size={{ xs: 12, sm: 6, lg: 2 }}>
+              <Grid size={{ xs: 6, sm: 3, md: 2 }}>
                 <TextField
+                  size="small"
                   fullWidth
                   type="number"
                   label="Days"
                   value={medicineForm.days}
-                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: 2 } }}
+                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
                   onChange={(e) =>
-                    setMedicineForm({ ...medicineForm, days: e.target.value })
+                    setMedicineForm({
+                      ...medicineForm,
+                      days: e.target.value,
+                      quantity: calculatePrescriptionQuantity(
+                        medicineForm.dosage,
+                        e.target.value,
+                      ),
+                    })
                   }
                 />
               </Grid>
 
-              <Grid size={{ xs: 12, md: 8, lg: 3 }}>
-                <FormControl fullWidth>
+              <Grid size={{ xs: 6, sm: 3, md: 2 }}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  label="Qty"
+                  value={calculatePrescriptionQuantity(
+                    medicineForm.dosage,
+                    medicineForm.days,
+                  )}
+                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
+                  slotProps={{ input: { readOnly: true } }}
+                  helperText="Auto"
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 4, md: 3 }}>
+                <FormControl fullWidth size="small">
                   <InputLabel>Instructions</InputLabel>
                   <Select
                     value={medicineForm.instructions}
                     label="Instructions"
-                    sx={{ borderRadius: 2 }}
+                    sx={{ borderRadius: "10px" }}
                     onChange={(e) =>
                       setMedicineForm({
                         ...medicineForm,
@@ -1189,17 +953,33 @@ export default function Prescriptions() {
                 </FormControl>
               </Grid>
 
-              <Grid size={{ xs: 12, md: 4, lg: 1 }}>
+              <Grid size={{ xs: 12, sm: 5, md: 7 }}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  label="Remarks"
+                  value={medicineForm.remarks}
+                  sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
+                  onChange={(e) =>
+                    setMedicineForm({
+                      ...medicineForm,
+                      remarks: e.target.value,
+                    })
+                  }
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 3, md: 2 }}>
                 <Button
                   fullWidth
                   variant="contained"
                   startIcon={<AddCircleIcon />}
                   onClick={addMedicine}
                   sx={{
-                    minHeight: 54,
-                    borderRadius: 2,
+                    height: 40,
+                    borderRadius: "10px",
                     textTransform: "none",
-                    fontWeight: 900,
+                    fontWeight: 700,
                     bgcolor: palette.blue,
                   }}
                 >
@@ -1236,6 +1016,7 @@ export default function Prescriptions() {
                         <TableCell>Dosage</TableCell>
                         <TableCell>Days</TableCell>
                         <TableCell>Instructions</TableCell>
+                        <TableCell>Remarks</TableCell>
                         <TableCell align="center">Action</TableCell>
                       </TableRow>
                     </TableHead>
@@ -1254,6 +1035,7 @@ export default function Prescriptions() {
                           </TableCell>
                           <TableCell>{item.days || "-"}</TableCell>
                           <TableCell>{item.instructions || "-"}</TableCell>
+                          <TableCell>{item.remarks || "-"}</TableCell>
                           <TableCell align="center">
                             <Tooltip title="Remove medicine">
                               <IconButton
@@ -1275,7 +1057,7 @@ export default function Prescriptions() {
                       {!prescriptionItems.length && (
                         <TableRow>
                           <TableCell
-                            colSpan={5}
+                            colSpan={6}
                             align="center"
                             sx={{
                               py: 4,
@@ -1394,22 +1176,41 @@ export default function Prescriptions() {
                     }}
                     onChange={(e) => setNotes(e.target.value)}
                   />
-                  <Button
-                    fullWidth
-                    variant="contained"
-                    startIcon={<SaveIcon />}
-                    onClick={handleSave}
-                    disabled={!canSavePrescription}
-                    sx={{
-                      minHeight: 46,
-                      borderRadius: 2,
-                      textTransform: "none",
-                      fontWeight: 950,
-                      bgcolor: palette.green,
-                    }}
-                  >
-                    Save Prescription
-                  </Button>
+                  <Stack direction="row" spacing={1}>
+                    <Button
+                      fullWidth
+                      variant="outlined"
+                      startIcon={<PrintIcon />}
+                      onClick={previewCurrentDraft}
+                      disabled={!canSavePrescription}
+                      sx={{
+                        minHeight: 46,
+                        borderRadius: 2,
+                        textTransform: "none",
+                        fontWeight: 950,
+                        borderColor: palette.blue,
+                        color: palette.blue,
+                      }}
+                    >
+                      Preview Prescription
+                    </Button>
+                    <Button
+                      fullWidth
+                      variant="contained"
+                      startIcon={<SaveIcon />}
+                      onClick={handleSave}
+                      disabled={!canSavePrescription}
+                      sx={{
+                        minHeight: 46,
+                        borderRadius: 2,
+                        textTransform: "none",
+                        fontWeight: 950,
+                        bgcolor: palette.green,
+                      }}
+                    >
+                      Save Prescription
+                    </Button>
+                  </Stack>
                 </Box>
               </Paper>
             </Grid>
@@ -1419,48 +1220,72 @@ export default function Prescriptions() {
 
       {tabValue === 1 && (
         <Paper elevation={0} sx={{ ...panelSx, p: 2 }}>
-          <Stack
-            direction={{ xs: "column", md: "row" }}
-            justifyContent="space-between"
-            spacing={2}
-            sx={{ mb: 2 }}
-          >
-            <Box>
-              <Typography
-                variant="h6"
-                sx={{ color: palette.ink, fontWeight: 950 }}
-              >
-                Prescription History
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{ color: palette.muted, fontWeight: 750 }}
-              >
-                Search previous prescriptions and print copies.
-              </Typography>
-            </Box>
-            <TextField
-              placeholder="Search Patient Name..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              sx={{
-                width: { xs: "100%", md: 360 },
-                "& .MuiOutlinedInput-root": { borderRadius: 2 },
-              }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Stack>
+          <Box sx={{ mb: 2 }}>
+            <Typography
+              variant="h6"
+              sx={{ color: palette.ink, fontWeight: 700 }}
+            >
+              Prescription History
+            </Typography>
+            <Typography
+              variant="body2"
+              sx={{ color: palette.muted, fontWeight: 500 }}
+            >
+              Search previous prescriptions and print copies.
+            </Typography>
+          </Box>
+
+          <FilterBar
+            fromDate={historyFromDate}
+            onFromDateChange={(val) => {
+              setHistoryFromDate(val);
+              setPage(0);
+            }}
+            toDate={historyToDate}
+            onToDateChange={(val) => {
+              setHistoryToDate(val);
+              setPage(0);
+            }}
+            selects={[
+              {
+                label: "DOCTOR",
+                value: historyDoctor,
+                onChange: (val) => {
+                  setHistoryDoctor(val);
+                  setPage(0);
+                },
+                minWidth: 210,
+                options: [
+                  { value: "ALL", label: "All Doctors" },
+                  ...[
+                    ...new Set(
+                      prescriptions.map((p) => p.doctorName).filter(Boolean),
+                    ),
+                  ].map((doc) => ({ value: doc, label: doc })),
+                ],
+              },
+            ]}
+            searchValue={search}
+            onSearchChange={(val) => {
+              setSearch(val);
+              setPage(0);
+            }}
+            searchPlaceholder="Search Patient / Doctor / RX ID..."
+            onReset={() => {
+              setSearch("");
+              setHistoryFromDate("");
+              setHistoryToDate("");
+              setHistoryDoctor("ALL");
+              setPage(0);
+              loadData();
+            }}
+            onSearch={() => setPage(0)}
+          />
           <TableContainer
             component={Paper}
             elevation={0}
             sx={{
-              borderRadius: 2,
+              borderRadius: "14px",
               border: `1px solid ${palette.line}`,
               overflowX: "auto",
             }}
@@ -1468,11 +1293,11 @@ export default function Prescriptions() {
             <Table size="small">
               <TableHead sx={tableHeadSx}>
                 <TableRow>
-                  <TableCell>ID</TableCell>
+                  <TableCell sx={{ whiteSpace: "nowrap" }}>ID</TableCell>
                   <TableCell>Patient</TableCell>
                   <TableCell>Doctor</TableCell>
                   <TableCell>Date</TableCell>
-                  <TableCell>Medicines</TableCell>
+                  <TableCell align="center">Medicines</TableCell>
                   <TableCell align="center">Actions</TableCell>
                 </TableRow>
               </TableHead>
@@ -1481,54 +1306,67 @@ export default function Prescriptions() {
                   .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                   .map((p) => (
                     <TableRow key={p.id} hover>
-                      <TableCell sx={{ fontWeight: 850 }}>RX-{p.id}</TableCell>
-                      <TableCell sx={{ fontWeight: 850 }}>
+                      <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+                        RX-{p.id}
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 700 }}>
                         {p.patientName}
                       </TableCell>
                       <TableCell>{p.doctorName}</TableCell>
-                      <TableCell>
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>
                         {formatDateTime(p.prescriptionDate)}
                       </TableCell>
-                      <TableCell>
+                      <TableCell align="center">
                         <Chip
                           size="small"
                           label={p.items?.length || 0}
-                          sx={{ fontWeight: 850 }}
+                          sx={{ fontWeight: 700 }}
                         />
                       </TableCell>
-                      <TableCell align="center">
-                        <Tooltip title="View">
-                          <IconButton
-                            color="info"
-                            onClick={() => handleView(p)}
-                          >
-                            <VisibilityIcon />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Print">
-                          <IconButton
-                            color="primary"
-                            onClick={() => generatePrescriptionPDF(p)}
-                          >
-                            <PrintIcon />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Edit">
-                          <IconButton
-                            color="warning"
-                            onClick={() => handleEdit(p)}
-                          >
-                            <EditIcon />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Delete">
-                          <IconButton
-                            color="error"
-                            onClick={() => handleDelete(p.id)}
-                          >
-                            <DeleteIcon />
-                          </IconButton>
-                        </Tooltip>
+                      <TableCell align="center" sx={{ whiteSpace: "nowrap" }}>
+                        <Stack
+                          direction="row"
+                          spacing={0.5}
+                          justifyContent="center"
+                          alignItems="center"
+                        >
+                          <Tooltip title="View">
+                            <IconButton
+                              size="small"
+                              color="info"
+                              onClick={() => handleView(p)}
+                            >
+                              <VisibilityIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Print / Reprint">
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              onClick={() => previewSaved(p)}
+                            >
+                              <PrintIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Edit">
+                            <IconButton
+                              size="small"
+                              color="warning"
+                              onClick={() => handleEdit(p)}
+                            >
+                              <EditIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Delete">
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() => handleDelete(p.id)}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Stack>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -1565,17 +1403,44 @@ export default function Prescriptions() {
         maxWidth="md"
         fullWidth
         PaperProps={{
-          sx: { borderRadius: "20px", p: 1 },
+          sx: { borderRadius: "18px", overflow: "hidden" },
         }}
       >
         <DialogTitle
           sx={{
+            px: 3,
+            py: 2.25,
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 1.5,
           }}
         >
-          Prescription Details
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+            <Box
+              sx={{
+                width: 38,
+                height: 38,
+                borderRadius: "10px",
+                display: "grid",
+                placeItems: "center",
+                bgcolor: "#eff6ff",
+                color: "#1d4ed8",
+              }}
+            >
+              <LocalPharmacyIcon fontSize="small" />
+            </Box>
+            <Box>
+              <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+                Prescription Details
+              </Typography>
+              {selectedPrescription?.id && (
+                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                  RX-{selectedPrescription.id}
+                </Typography>
+              )}
+            </Box>
+          </Box>
           <IconButton
             onClick={() => {
               setViewOpen(false);
@@ -1587,60 +1452,129 @@ export default function Prescriptions() {
           </IconButton>
         </DialogTitle>
 
-        <DialogContent>
-          <Typography>Patient: {selectedPrescription?.patientName}</Typography>
+        <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
+          <Stack spacing={2.25}>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: "14px",
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "repeat(3, minmax(0, 1fr))",
+                },
+                gap: 2,
+              }}
+            >
+              <Box>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  PATIENT
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700, mt: 0.35 }}>
+                  {selectedPrescription?.patientName || "-"}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  DOCTOR
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.35 }}>
+                  {selectedPrescription?.doctorName || "-"}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  DATE
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.35 }}>
+                  {selectedPrescription?.prescriptionDate
+                    ? formatDateTime(selectedPrescription.prescriptionDate)
+                    : "-"}
+                </Typography>
+              </Box>
+            </Paper>
 
-          <Typography>Doctor: {selectedPrescription?.doctorName}</Typography>
-
-          <Typography>
-            Date: {selectedPrescription?.prescriptionDate}
-          </Typography>
-
-          <TableContainer
-            component={Paper}
-            sx={{ mt: 2, borderRadius: "12px", border: "1px solid #e0e6ed" }}
-          >
-            <Table size="small">
-              <TableHead
-                sx={{
-                  "& .MuiTableCell-head": {
-                    color: "#fff",
-                    fontWeight: 700,
-                    fontSize: "0.95rem",
-                    background:
-                      "linear-gradient(90deg, #1E40AF, #3B82F6) !important",
-                  },
-                }}
-              >
-                <TableRow>
-                  <TableCell>Medicine</TableCell>
-
-                  <TableCell>Dosage</TableCell>
-
-                  <TableCell>Days</TableCell>
-
-                  <TableCell>Instructions</TableCell>
-                </TableRow>
-              </TableHead>
-
-              <TableBody>
-                {selectedPrescription?.items?.map((item, index) => (
-                  <TableRow key={index}>
-                    <TableCell>
-                      {item.medicineLabel || item.medicineName}
-                    </TableCell>
-
-                    <TableCell>{item.dosage}</TableCell>
-
-                    <TableCell>{item.days}</TableCell>
-
-                    <TableCell>{item.instructions}</TableCell>
+            <TableContainer
+              component={Paper}
+              variant="outlined"
+              sx={{ borderRadius: "14px", overflow: "hidden" }}
+            >
+              <Table size="small">
+                <TableHead
+                  sx={{
+                    "& .MuiTableCell-head": {
+                      color: "#fff",
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      background:
+                        "linear-gradient(90deg, #1E40AF, #3B82F6) !important",
+                    },
+                  }}
+                >
+                  <TableRow>
+                    <TableCell>Medicine</TableCell>
+                    <TableCell>Dosage</TableCell>
+                    <TableCell align="center">Days</TableCell>
+                    <TableCell>Instructions</TableCell>
+                    <TableCell>Remarks</TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                </TableHead>
+
+                <TableBody>
+                  {selectedPrescription?.items?.map((item, index) => (
+                    <TableRow key={index} hover>
+                      <TableCell sx={{ fontWeight: 600 }}>
+                        {item.medicineLabel || item.medicineName}
+                      </TableCell>
+                      <TableCell>{item.dosage}</TableCell>
+                      <TableCell align="center">{item.days}</TableCell>
+                      <TableCell>{item.instructions}</TableCell>
+                      <TableCell>{item.remarks || "-"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Stack>
         </DialogContent>
+
+        <DialogActions sx={{ px: 3, py: 2, gap: 1 }}>
+          <Button
+            onClick={() => {
+              setViewOpen(false);
+              setSelectedPrescription(null);
+            }}
+            sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 600 }}
+          >
+            Close
+          </Button>
+          {selectedPrescription && (
+            <Button
+              variant="contained"
+              startIcon={<PrintIcon />}
+              onClick={() => {
+                setViewOpen(false);
+                previewSaved(selectedPrescription);
+              }}
+              sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 700 }}
+            >
+              Print Prescription
+            </Button>
+          )}
+        </DialogActions>
       </Dialog>
 
       <Dialog
@@ -1783,6 +1717,8 @@ export default function Prescriptions() {
 
                   <TableCell>Instructions</TableCell>
 
+                  <TableCell>Remarks</TableCell>
+
                   <TableCell>Action</TableCell>
                 </TableRow>
               </TableHead>
@@ -1847,6 +1783,23 @@ export default function Prescriptions() {
                     </TableCell>
 
                     <TableCell>
+                      <TextField
+                        size="small"
+                        value={item.remarks}
+                        sx={{
+                          "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+                        }}
+                        onChange={(e) =>
+                          handleEditMedicineChange(
+                            index,
+                            "remarks",
+                            e.target.value,
+                          )
+                        }
+                      />
+                    </TableCell>
+
+                    <TableCell>
                       <IconButton
                         color="error"
                         onClick={() => removeEditMedicine(index)}
@@ -1885,28 +1838,12 @@ export default function Prescriptions() {
         </DialogActions>
       </Dialog>
 
-      <Snackbar
-        open={notification.open}
-        autoHideDuration={3000}
-        onClose={() =>
-          setNotification({
-            ...notification,
-            open: false,
-          })
-        }
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-      >
-        <Alert
-          severity={notification.severity}
-          variant="filled"
-          sx={{ width: "100%" }}
-        >
-          {notification.message}
-        </Alert>
-      </Snackbar>
+      {/* A4 print preview (Master prescription template) */}
+      <PrescriptionPreview
+        open={Boolean(rxPreview)}
+        onClose={closeRxPreview}
+        data={rxPreview}
+      />
     </Box>
   );
 }

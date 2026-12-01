@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import { useParams } from "react-router-dom";
 import api from "../services/api";
 
@@ -39,7 +40,7 @@ export default function PharmacyBillView() {
       setItems(res.data.items || []);
     } catch (err) {
       console.error(err);
-      alert("Failed to load bill");
+      toast.error("Failed to load bill");
     }
   };
 

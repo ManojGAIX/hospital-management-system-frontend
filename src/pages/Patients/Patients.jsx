@@ -6,10 +6,8 @@ import PatientStats from "./components/PatientStats";
 import PatientForm from "./components/PatientForm";
 import PatientDirectory from "./components/PatientDirectory";
 
-import {
-  getPatients,
-  deletePatient,
-} from "../../services/patientService";
+import { getPatients, deletePatient } from "../../services/patientService";
+import { sortNewestFirst } from "../../utils/sortNewestFirst";
 
 export default function Patients() {
   const [patients, setPatients] = useState([]);
@@ -30,7 +28,7 @@ export default function Patients() {
 
       const response = await getPatients();
 
-      setPatients(response.data.data || []);
+      setPatients(sortNewestFirst(response.data.data || []));
     } catch (error) {
       console.error("Error loading patients", error);
       setPatients([]);
@@ -103,21 +101,14 @@ export default function Patients() {
             Tabs
       ========================== */}
       <Box mt={3}>
-        <PatientTabs
-          value={tab}
-          onChange={setTab}
-        />
+        <PatientTabs value={tab} onChange={setTab} />
       </Box>
 
       {/* =========================
             Loading
       ========================== */}
       {loading ? (
-        <Box
-          display="flex"
-          justifyContent="center"
-          py={8}
-        >
+        <Box display="flex" justifyContent="center" py={8}>
           <CircularProgress />
         </Box>
       ) : (

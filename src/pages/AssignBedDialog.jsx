@@ -1,24 +1,42 @@
 import React, { useState } from "react";
-import { 
-  Dialog, DialogTitle, DialogContent, DialogActions, 
-  Button, FormControl, InputLabel, Select, MenuItem, TextField, Box 
+import { toast } from "react-toastify";
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Button,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  TextField,
+  Box,
 } from "@mui/material";
 
-export default function AssignBedDialog({ open, handleClose, bed, patients, onAssign }) {
+export default function AssignBedDialog({
+  open,
+  handleClose,
+  bed,
+  patients,
+  onAssign,
+}) {
   const [selectedPatientId, setSelectedPatientId] = useState("");
-  const [admissionDate, setAdmissionDate] = useState(new Date().toISOString().split('T')[0]);
+  const [admissionDate, setAdmissionDate] = useState(
+    new Date().toISOString().split("T")[0],
+  );
 
   const handleSubmit = () => {
-    if (!selectedPatientId) return alert("Please select a patient");
-    
-    const patient = patients.find(p => p.id === selectedPatientId);
+    if (!selectedPatientId) return toast.warning("Please select a patient");
+
+    const patient = patients.find((p) => p.id === selectedPatientId);
     onAssign({
       bedId: bed.id,
       patientId: patient.id,
       patientName: patient.name,
-      admissionDate: admissionDate
+      admissionDate: admissionDate,
     });
-    
+
     setSelectedPatientId(""); // Reset for next time
     handleClose();
   };
@@ -28,7 +46,7 @@ export default function AssignBedDialog({ open, handleClose, bed, patients, onAs
       <DialogTitle sx={{ fontWeight: 800, color: "#1e3a8a" }}>
         Assign Patient: {bed?.bedNumber}
       </DialogTitle>
-      
+
       <DialogContent>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 3, mt: 1 }}>
           <FormControl fullWidth>
@@ -58,15 +76,17 @@ export default function AssignBedDialog({ open, handleClose, bed, patients, onAs
       </DialogContent>
 
       <DialogActions sx={{ p: 3 }}>
-        <Button onClick={handleClose} sx={{ fontWeight: "bold" }}>Cancel</Button>
-        <Button 
-          onClick={handleSubmit} 
-          variant="contained" 
-          sx={{ 
-            backgroundColor: "#1e3a8a", 
+        <Button onClick={handleClose} sx={{ fontWeight: "bold" }}>
+          Cancel
+        </Button>
+        <Button
+          onClick={handleSubmit}
+          variant="contained"
+          sx={{
+            backgroundColor: "#1e3a8a",
             fontWeight: "bold",
             borderRadius: 2,
-            px: 4
+            px: 4,
           }}
         >
           Confirm Admission

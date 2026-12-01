@@ -20,7 +20,13 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import Permission from "../../../components/Permission";
 
-export default function PatientTable({ patients, onEdit, onDelete, onView }) {
+export default function PatientTable({
+  patients,
+  startIndex = 0,
+  onEdit,
+  onDelete,
+  onView,
+}) {
   if (!patients.length) {
     return (
       <Paper
@@ -53,6 +59,10 @@ export default function PatientTable({ patients, onEdit, onDelete, onView }) {
             }}
           >
             <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
+              SI No.
+            </TableCell>
+
+            <TableCell sx={{ color: "#fff", fontWeight: 700 }}>
               Patient ID
             </TableCell>
 
@@ -75,8 +85,9 @@ export default function PatientTable({ patients, onEdit, onDelete, onView }) {
         </TableHead>
 
         <TableBody>
-          {patients.map((patient) => (
-            <TableRow hover key={patient.id}>
+          {patients.map((patient, index) => (
+            <TableRow hover key={patient.id || index}>
+              <TableCell>{startIndex + index + 1}</TableCell>
               <TableCell>{patient.patientCode || patient.id}</TableCell>
 
               <TableCell>
@@ -118,8 +129,8 @@ export default function PatientTable({ patients, onEdit, onDelete, onView }) {
 
                 <Tooltip title="Edit">
                   <Permission permission="PATIENT_EDIT">
-                  <IconButton color="primary" onClick={() => onEdit(patient)}>
-                    <EditIcon />
+                    <IconButton color="primary" onClick={() => onEdit(patient)}>
+                      <EditIcon />
                     </IconButton>
                   </Permission>
                 </Tooltip>

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
+import FilterBar from "../components/FilterBar";
 
 import {
   Box,
@@ -60,7 +62,9 @@ export default function PurchaseRegister({ onEdit, refreshKey }) {
     try {
       const res = await api.get(`${API}/pharmacy-purchase`);
 
-      setPurchases(res.data);
+      setPurchases(
+        sortNewestFirst(res.data, ["purchaseDate", "createdDate", "createdAt"]),
+      );
     } catch (err) {
       console.error(err);
     }
@@ -117,7 +121,10 @@ export default function PurchaseRegister({ onEdit, refreshKey }) {
     if (!editPurchase) return;
 
     try {
-      await api.put(`${API}/pharmacy-purchase/${editPurchase.id}`, editPurchase);
+      await api.put(
+        `${API}/pharmacy-purchase/${editPurchase.id}`,
+        editPurchase,
+      );
 
       setEditOpen(false);
 
@@ -298,68 +305,51 @@ export default function PurchaseRegister({ onEdit, refreshKey }) {
         </Box>
       </Paper>
 
-      <TextField
-        fullWidth
-        label="Search GRN / Supplier / Bill No"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        sx={{ mb: 3 }}
-      />
-
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          mb: 3,
-          flexWrap: "wrap",
+      <FilterBar
+        fromDate={fromDate}
+        onFromDateChange={setFromDate}
+        toDate={toDate}
+        onToDateChange={setToDate}
+        selects={[
+          {
+            label: "SUPPLIER",
+            value: supplierFilter,
+            onChange: setSupplierFilter,
+            minWidth: 230,
+            options: [
+              { value: "", label: "All Suppliers" },
+              ...[...new Set(purchases.map((p) => p.supplierName).filter(Boolean))].map(
+                (supplier) => ({ value: supplier, label: supplier }),
+              ),
+            ],
+          },
+        ]}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search GRN / Supplier / Bill No"
+        onReset={() => {
+          setSearch("");
+          setFromDate("");
+          setToDate("");
+          setSupplierFilter("");
         }}
+        onSearch={() => {}}
       >
-        <TextField
-          label="From Date"
-          type="date"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          slotProps={{
-            inputLabel: {
-              shrink: true,
-            },
+        <Button
+          variant="contained"
+          onClick={exportExcel}
+          sx={{
+            height: 44,
+            px: 2.5,
+            borderRadius: "10px",
+            textTransform: "none",
+            fontWeight: 700,
+            whiteSpace: "nowrap",
           }}
-        />
-
-        <TextField
-          label="To Date"
-          type="date"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          slotProps={{
-            inputLabel: {
-              shrink: true,
-            },
-          }}
-        />
-
-        <TextField
-          select
-          label="Supplier"
-          value={supplierFilter}
-          onChange={(e) => setSupplierFilter(e.target.value)}
-          sx={{ minWidth: 250 }}
         >
-          <MenuItem value="">All Suppliers</MenuItem>
-
-          {[...new Set(purchases.map((p) => p.supplierName))].map(
-            (supplier) => (
-              <MenuItem key={supplier} value={supplier}>
-                {supplier}
-              </MenuItem>
-            ),
-          )}
-        </TextField>
-
-        <Button variant="contained" onClick={exportExcel}>
           Export Excel
         </Button>
-      </Box>
+      </FilterBar>
 
       <Paper
         sx={{
@@ -502,7 +492,9 @@ export default function PurchaseRegister({ onEdit, refreshKey }) {
               <TableBody>
                 {items.map((item) => (
                   <TableRow key={item.id}>
-                    <TableCell>{getMedicineLabel(item) || item.medicineName}</TableCell>
+                    <TableCell>
+                      {getMedicineLabel(item) || item.medicineName}
+                    </TableCell>
 
                     <TableCell>{item.batchNo}</TableCell>
 
@@ -525,31 +517,56 @@ export default function PurchaseRegister({ onEdit, refreshKey }) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={editOpen} onClose={() => setEditOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, color: "#1E40AF" }}>Edit GRN</DialogTitle>
+      <Dialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700, color: "#1E40AF" }}>
+          Edit GRN
+        </DialogTitle>
 
         <DialogContent>
           {editPurchase && (
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 1 }}>
-              <TextField label="GRN No" value={editPurchase.grnNumber} disabled />
+            <Box
+              sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 1 }}
+            >
+              <TextField
+                label="GRN No"
+                value={editPurchase.grnNumber}
+                disabled
+              />
 
               <TextField
                 label="Supplier"
                 value={editPurchase.supplierName}
-                onChange={(e) => setEditPurchase({ ...editPurchase, supplierName: e.target.value })}
+                onChange={(e) =>
+                  setEditPurchase({
+                    ...editPurchase,
+                    supplierName: e.target.value,
+                  })
+                }
               />
 
               <TextField
                 label="Bill No"
                 value={editPurchase.billNumber}
-                onChange={(e) => setEditPurchase({ ...editPurchase, billNumber: e.target.value })}
+                onChange={(e) =>
+                  setEditPurchase({
+                    ...editPurchase,
+                    billNumber: e.target.value,
+                  })
+                }
               />
 
               <TextField
                 label="Bill Date"
                 type="date"
                 value={editPurchase.billDate}
-                onChange={(e) => setEditPurchase({ ...editPurchase, billDate: e.target.value })}
+                onChange={(e) =>
+                  setEditPurchase({ ...editPurchase, billDate: e.target.value })
+                }
                 InputLabelProps={{ shrink: true }}
               />
 
@@ -557,13 +574,34 @@ export default function PurchaseRegister({ onEdit, refreshKey }) {
                 label="Final Amount"
                 type="number"
                 value={editPurchase.finalAmount}
-                onChange={(e) => setEditPurchase({ ...editPurchase, finalAmount: e.target.value })}
+                onChange={(e) =>
+                  setEditPurchase({
+                    ...editPurchase,
+                    finalAmount: e.target.value,
+                  })
+                }
               />
 
-              <Box sx={{ display: "flex", gap: 2, justifyContent: "flex-end", mt: 1 }}>
-                <Button onClick={() => { setEditOpen(false); setEditPurchase(null); }}>Cancel</Button>
+              <Box
+                sx={{
+                  display: "flex",
+                  gap: 2,
+                  justifyContent: "flex-end",
+                  mt: 1,
+                }}
+              >
+                <Button
+                  onClick={() => {
+                    setEditOpen(false);
+                    setEditPurchase(null);
+                  }}
+                >
+                  Cancel
+                </Button>
 
-                <Button variant="contained" onClick={saveEdit}>Save</Button>
+                <Button variant="contained" onClick={saveEdit}>
+                  Save
+                </Button>
               </Box>
             </Box>
           )}

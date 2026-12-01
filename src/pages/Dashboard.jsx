@@ -715,7 +715,7 @@ function MiniStat({ label, value, color, bg }) {
     >
       <Typography
         variant="h5"
-        sx={{ fontWeight: 950, color: color || palette.ink, lineHeight: 1 }}
+        sx={{ fontWeight: 950, color: color || "text.primary", lineHeight: 1 }}
       >
         {value}
       </Typography>
@@ -1397,7 +1397,8 @@ export default function Dashboard() {
       sx={{
         width: "100%",
         p: { xs: 1.5, sm: 2, lg: 2.5, xl: 3 },
-        background: palette.page,
+        background: (theme) =>
+          theme.palette.mode === "dark" ? "transparent" : palette.page,
         minHeight: "100%",
       }}
     >
@@ -1546,7 +1547,7 @@ export default function Dashboard() {
                     <Box>
                       <Typography
                         variant="body2"
-                        sx={{ fontWeight: 800, color: palette.ink }}
+                        sx={{ fontWeight: 800, color: "text.primary" }}
                       >
                         {item.label}
                       </Typography>

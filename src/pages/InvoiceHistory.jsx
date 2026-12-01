@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
+import FilterBar from "../components/FilterBar";
 
 import {
   Box,
@@ -34,6 +36,9 @@ export default function InvoiceHistory() {
   const [invoices, setInvoices] = useState([]);
   const [filteredInvoices, setFilteredInvoices] = useState([]);
   const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [paymentMode, setPaymentMode] = useState("ALL");
   const [loading, setLoading] = useState(false);
 
   // Pagination States
@@ -120,26 +125,38 @@ export default function InvoiceHistory() {
   // =========================================
   useEffect(() => {
     setPage(0); // Reset page selection view index during active text matching loops
-    if (!search) {
-      setFilteredInvoices(invoices);
-      return;
-    }
-
     const lower = search.toLowerCase();
 
     const filtered = invoices.filter((inv) => {
-      return (
+      const matchesSearch =
+        !search ||
         inv.invoiceNumber?.toLowerCase().includes(lower) ||
         inv.patientName?.toLowerCase().includes(lower) ||
         inv.visitNumber?.toLowerCase().includes(lower) ||
         String(inv.patientId || "")
           .toLowerCase()
-          .includes(lower)
-      );
+          .includes(lower);
+
+      const rawDate = inv.saleDate || inv.billingDate || inv.createdAt;
+      const invTime = rawDate ? new Date(rawDate).getTime() : null;
+      const matchesFrom =
+        !fromDate ||
+        (invTime !== null &&
+          invTime >= new Date(`${fromDate}T00:00:00`).getTime());
+      const matchesTo =
+        !toDate ||
+        (invTime !== null &&
+          invTime <= new Date(`${toDate}T23:59:59`).getTime());
+
+      const matchesMode =
+        paymentMode === "ALL" ||
+        (inv.paymentMode || "").toUpperCase() === paymentMode;
+
+      return matchesSearch && matchesFrom && matchesTo && matchesMode;
     });
 
     setFilteredInvoices(filtered);
-  }, [search, invoices]);
+  }, [search, fromDate, toDate, paymentMode, invoices]);
 
   // =========================================
   // SUMMARY CALCULATIONS
@@ -167,15 +184,15 @@ export default function InvoiceHistory() {
   // FIXED: COMPREHENSIVE FILE DOWNLOAD HANDLER
   // =========================================
   const handleDownloadInvoice = async (id, invoiceNo) => {
-    if (!id) return alert("Missing Invoice Identifier Reference Token");
+    if (!id) return toast.error("Missing Invoice Identifier Reference Token");
     const downloadName = invoiceNo
       ? `Invoice_${invoiceNo}.pdf`
       : `Invoice_Ref_${id}.pdf`;
 
     try {
-      const response = await api.get(`/api/bills/download/${id}`,
-        { responseType: "blob" },
-      );
+      const response = await api.get(`/api/bills/download/${id}`, {
+        responseType: "blob",
+      });
 
       // Explicitly construct application file type stream payload bindings
       const blob = new Blob([response.data], { type: "application/pdf" });
@@ -192,7 +209,7 @@ export default function InvoiceHistory() {
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error("Binary invoice download crashed:", error);
-      alert(
+      toast.error(
         "Could not process document file download. Verify backend pipeline server logging endpoints.",
       );
     }
@@ -213,14 +230,13 @@ export default function InvoiceHistory() {
   const handleGeneratePDF = async (invoiceId) => {
     console.log("invoiceId", invoiceId);
     try {
-      const res = await api.get(`api/bills/${invoiceId}`,
-      );
+      const res = await api.get(`api/bills/${invoiceId}`);
       console.log("invoice res.data", res.data);
       generatePDF(res.data);
     } catch (err) {
       console.error(err);
 
-      alert("Failed to load invoice");
+      toast.error("Failed to load invoice");
     }
   };
 
@@ -327,7 +343,7 @@ export default function InvoiceHistory() {
     const filteredItems = (items || []).filter(
       (item) =>
         item.itemType?.toUpperCase() !== "ADMISSION" &&
-        item.itemName !== "Admission Fee"
+        item.itemName !== "Admission Fee",
     );
 
     const body = filteredItems.map((item, index) => {
@@ -400,9 +416,14 @@ export default function InvoiceHistory() {
     doc.setFontSize(11);
     doc.setTextColor(0);
 
-    doc.text(`Subtotal : Rs. ${Number(inv.subtotal || 0).toFixed(2)}`, 195, finalY, {
-      align: "right",
-    });
+    doc.text(
+      `Subtotal : Rs. ${Number(inv.subtotal || 0).toFixed(2)}`,
+      195,
+      finalY,
+      {
+        align: "right",
+      },
+    );
 
     doc.text(
       `Discount : Rs. ${Number(inv.discount || 0).toFixed(2)}`,
@@ -619,33 +640,38 @@ export default function InvoiceHistory() {
       </Paper>
 
       {/* SEARCH PANEL BAR */}
-      <Paper
-        elevation={0}
-        sx={{ p: 2, mb: 3, borderRadius: "16px", border: "1px solid #e2e8f0" }}
-      >
-        <TextField
-          fullWidth
-          size="small"
-          placeholder="Search by Invoice No / Visit No / Patient Name / PRN"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          sx={{
-            "& .MuiOutlinedInput-root": {
-              borderRadius: "12px",
-              backgroundColor: "#f8fafc",
-            },
-          }}
-          slotProps={{
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon />
-                </InputAdornment>
-              ),
-            },
-          }}
-        />
-      </Paper>
+      <FilterBar
+        fromDate={fromDate}
+        onFromDateChange={setFromDate}
+        toDate={toDate}
+        onToDateChange={setToDate}
+        selects={[
+          {
+            label: "PAYMENT MODES",
+            value: paymentMode,
+            onChange: setPaymentMode,
+            options: [
+              { value: "ALL", label: "All modes" },
+              { value: "CASH", label: "CASH" },
+              { value: "UPI", label: "UPI" },
+              { value: "CARD", label: "CARD" },
+              { value: "SPLIT", label: "SPLIT" },
+            ],
+          },
+        ]}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search by Invoice No / Visit No / Patient Name / PRN"
+        onReset={() => {
+          setSearch("");
+          setFromDate("");
+          setToDate("");
+          setPaymentMode("ALL");
+          setPage(0);
+          loadInvoices();
+        }}
+        onSearch={() => setPage(0)}
+      />
 
       {/* DATA VIEW CONTAINER */}
       <Paper

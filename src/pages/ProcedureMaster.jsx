@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 
 import {
   Box,
@@ -21,8 +23,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Snackbar,
-  Alert,
   MenuItem,
 } from "@mui/material";
 
@@ -52,12 +52,6 @@ export default function ProcedureMaster() {
     category: "",
   });
 
-  const [snackbar, setSnackbar] = useState({
-    open: false,
-    msg: "",
-    severity: "success",
-  });
-
   useEffect(() => {
     loadProcedures();
   }, []);
@@ -65,7 +59,7 @@ export default function ProcedureMaster() {
   const loadProcedures = async () => {
     try {
       const res = await api.get(API);
-      setProcedures(res.data);
+      setProcedures(sortNewestFirst(res.data));
     } catch (err) {
       console.error(err);
     }
@@ -105,19 +99,17 @@ export default function ProcedureMaster() {
 
       if (editingId) {
         await api.put(`${API}/${editingId}`, formData);
-
-        showMessage("Procedure Updated");
+        toast.success("Procedure updated successfully.");
       } else {
         await api.post(API, formData);
-
-        showMessage("Procedure Added");
+        toast.success("Procedure added successfully.");
       }
 
       setOpen(false);
       loadProcedures();
     } catch (err) {
       console.error(err);
-      showMessage("Save Failed", "error");
+      toast.error("Failed to save procedure.");
     }
   };
 
@@ -126,22 +118,12 @@ export default function ProcedureMaster() {
 
     try {
       await api.delete(`${API}/${id}`);
-
-      showMessage("Procedure Deleted");
-
+      toast.success("Procedure deleted successfully.");
       loadProcedures();
     } catch (err) {
       console.error(err);
-      showMessage("Delete Failed", "error");
+      toast.error("Failed to delete procedure.");
     }
-  };
-
-  const showMessage = (msg, severity = "success") => {
-    setSnackbar({
-      open: true,
-      msg,
-      severity,
-    });
   };
 
   const filtered = procedures.filter((p) =>
@@ -422,19 +404,6 @@ export default function ProcedureMaster() {
           </Button>
         </DialogActions>
       </Dialog>
-
-      <Snackbar
-        open={snackbar.open}
-        autoHideDuration={3000}
-        onClose={() =>
-          setSnackbar({
-            ...snackbar,
-            open: false,
-          })
-        }
-      >
-        <Alert severity={snackbar.severity}>{snackbar.msg}</Alert>
-      </Snackbar>
     </Box>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   Box,
   Typography,
@@ -28,6 +29,7 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import api from "../services/api";
 import { uploadReport } from "../api/scanReportApi";
+import FilterBar from "../components/FilterBar";
 
 // Dummy placeholder helper functions to prevent compilation breakage
 // Replace these with your actual import locations if they exist
@@ -51,6 +53,10 @@ export default function ScanReportScreen() {
   );
   const [selectedFile, setSelectedFile] = useState(null);
   const [search, setSearch] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [scanTypeFilter, setScanTypeFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
 
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
@@ -68,7 +74,7 @@ export default function ScanReportScreen() {
   const loadPatients = async () => {
     try {
       const res = await getPatients();
-      setPatients(res.data.data || []);
+      setPatients(sortNewestFirst(res.data.data || []));
     } catch (err) {
       console.error(err);
     }
@@ -77,7 +83,14 @@ export default function ScanReportScreen() {
   const loadReports = async () => {
     try {
       const res = await getScanReports();
-      setReports(res.data || []);
+      setReports(
+        sortNewestFirst(res.data || [], [
+          "uploadDate",
+          "testDate",
+          "createdDate",
+          "createdAt",
+        ]),
+      );
     } catch (err) {
       console.error(err);
     }
@@ -107,7 +120,7 @@ export default function ScanReportScreen() {
 
   const handleSubmit = async () => {
     if (!patientId || !scanType || !selectedFile) {
-      alert("Please select patient, scan type and file");
+      toast.warning("Please select patient, scan type and file");
       return;
     }
 
@@ -115,12 +128,12 @@ export default function ScanReportScreen() {
       selectedFile.type === "application/pdf" ||
       selectedFile.type.startsWith("image/");
     if (!isSupportedFile) {
-      alert("Please upload a PDF or image file.");
+      toast.warning("Please upload a PDF or image file.");
       return;
     }
 
     if (selectedFile.size > 10 * 1024 * 1024) {
-      alert("Please upload a file smaller than 10 MB.");
+      toast.warning("Please upload a file smaller than 10 MB.");
       return;
     }
 
@@ -136,13 +149,15 @@ export default function ScanReportScreen() {
     try {
       await uploadReport(formData, {
         onUploadProgress: (p) =>
-          setUploadProgress(p.total ? Math.round((p.loaded * 100) / p.total) : 0),
+          setUploadProgress(
+            p.total ? Math.round((p.loaded * 100) / p.total) : 0,
+          ),
       });
-      alert("Upload Successful!");
+      toast.success("Upload Successful!");
       resetForm();
       loadReports();
     } catch (err) {
-      alert("Upload failed");
+      toast.error("Upload failed");
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
@@ -174,7 +189,9 @@ export default function ScanReportScreen() {
   // =========================================================================
   const handleDownload = async (fileReference) => {
     if (!fileReference)
-      return alert("No filename reference found for this report row record");
+      return toast.error(
+        "No filename reference found for this report row record",
+      );
 
     const sanitizedFileName = fileReference
       .replace(/\\/g, "/")
@@ -202,7 +219,7 @@ export default function ScanReportScreen() {
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error(error);
-      alert(
+      toast.error(
         "File stream download failed. Check if file physically exists inside D:/hospital-uploads/",
       );
     }
@@ -213,7 +230,9 @@ export default function ScanReportScreen() {
   // =========================================================================
   const handlePrint = async (fileReference) => {
     if (!fileReference)
-      return alert("No filename reference found for this report row record");
+      return toast.error(
+        "No filename reference found for this report row record",
+      );
 
     const sanitizedFileName = fileReference
       .replace(/\\/g, "/")
@@ -256,12 +275,12 @@ export default function ScanReportScreen() {
       };
     } catch (error) {
       console.error(error);
-      alert("Print buffer assembly crashed.");
+      toast.error("Print buffer assembly crashed.");
     }
   };
 
   const handleViewInline = async (fileReference) => {
-    if (!fileReference) return alert("No file found");
+    if (!fileReference) return toast.error("No file found");
 
     const sanitized = fileReference.replace(/\\/g, "/").split("/").pop();
     try {
@@ -277,14 +296,18 @@ export default function ScanReportScreen() {
 
       if (!viewer) {
         window.URL.revokeObjectURL(url);
-        alert("Pop-up blocked. Please allow pop-ups to view the report.");
+        toast.warning(
+          "Pop-up blocked. Please allow pop-ups to view the report.",
+        );
         return;
       }
 
       setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
     } catch (error) {
       console.error("Scan report view failed:", error);
-      alert("Unable to open the report. Please try downloading it instead.");
+      toast.error(
+        "Unable to open the report. Please try downloading it instead.",
+      );
     }
   };
   const getStatusStyle = (val) => {
@@ -301,25 +324,53 @@ export default function ScanReportScreen() {
   const filteredScanReports = reports.filter((t) => {
     const pName = t.patientName?.toLowerCase() || "";
     const prn = `prn${String(t.patientId).padStart(4, "0")}`;
+    const sType = (t.scanType || "").toLowerCase();
     const searchText = search.toLowerCase();
-    return (
+    const matchesSearch =
+      !searchText ||
       pName.includes(searchText) ||
       prn.includes(searchText) ||
-      String(t.patientId).includes(searchText)
+      sType.includes(searchText) ||
+      String(t.patientId).includes(searchText);
+
+    const rawDate = t.uploadDate || t.testDate || t.createdDate || t.createdAt;
+    const repTime = rawDate ? new Date(rawDate).getTime() : null;
+    const matchesFrom =
+      !fromDate ||
+      (repTime !== null &&
+        repTime >= new Date(`${fromDate}T00:00:00`).getTime());
+    const matchesTo =
+      !toDate ||
+      (repTime !== null &&
+        repTime <= new Date(`${toDate}T23:59:59`).getTime());
+
+    const matchesScanType =
+      scanTypeFilter === "ALL" ||
+      (t.scanType || "") === scanTypeFilter;
+
+    const matchesStatus =
+      statusFilter === "ALL" ||
+      (t.status || "").toUpperCase() === statusFilter;
+
+    return (
+      matchesSearch &&
+      matchesFrom &&
+      matchesTo &&
+      matchesScanType &&
+      matchesStatus
     );
   });
 
   return (
-    <Box
-      sx={{ padding: "20px", backgroundColor: "#f0f7ff", minHeight: "100vh" }}
-    >
+    <Box sx={{ p: { xs: 1.5, md: 2.5 }, minHeight: "100%" }}>
       <Paper
         elevation={0}
         sx={{
-          padding: "30px",
-          mb: 4,
+          p: { xs: 2, md: 3 },
+          mb: 3,
           borderRadius: "16px",
-          border: "1px solid #e0e6ed",
+          border: "1px solid #dbe4ee",
+          "& .MuiOutlinedInput-root": { borderRadius: "10px" },
         }}
       >
         {/* Input Controls Row */}
@@ -472,20 +523,74 @@ export default function ScanReportScreen() {
       </Paper>
 
       {/* Search Input Bar */}
-      <Box sx={{ mb: 1 }}>
-        <TextField
-          fullWidth
-          placeholder="Search by Patient Name or PRN..."
-          variant="outlined"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </Box>
+      <FilterBar
+        fromDate={fromDate}
+        onFromDateChange={(val) => {
+          setFromDate(val);
+          setPage(0);
+        }}
+        toDate={toDate}
+        onToDateChange={(val) => {
+          setToDate(val);
+          setPage(0);
+        }}
+        selects={[
+          {
+            label: "SCAN TYPE",
+            value: scanTypeFilter,
+            onChange: (val) => {
+              setScanTypeFilter(val);
+              setPage(0);
+            },
+            minWidth: 200,
+            options: [
+              { value: "ALL", label: "All Types" },
+              ...[
+                ...new Set([
+                  ...scanTypes.map((c) => c.configKey),
+                  ...reports.map((r) => r.scanType).filter(Boolean),
+                ]),
+              ].map((type) => ({ value: type, label: type })),
+            ],
+          },
+          {
+            label: "STATUS",
+            value: statusFilter,
+            onChange: (val) => {
+              setStatusFilter(val);
+              setPage(0);
+            },
+            minWidth: 175,
+            options: [
+              { value: "ALL", label: "All Status" },
+              { value: "PENDING", label: "PENDING" },
+              { value: "COMPLETED", label: "COMPLETED" },
+            ],
+          },
+        ]}
+        searchValue={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(0);
+        }}
+        searchPlaceholder="Search by Patient Name, PRN or Scan Type..."
+        onReset={() => {
+          setSearch("");
+          setFromDate("");
+          setToDate("");
+          setScanTypeFilter("ALL");
+          setStatusFilter("ALL");
+          setPage(0);
+          loadReports();
+        }}
+        onSearch={() => setPage(0)}
+      />
 
       {/* --- INTEGRATED DATA DATA TABLE RENDER VIEW --- */}
       <TableContainer
         component={Paper}
-        sx={{ borderRadius: "12px", border: "1px solid #e0e6ed" }}
+        elevation={0}
+        sx={{ borderRadius: "14px", border: "1px solid #dbe4ee", overflow: "hidden" }}
       >
         <Table size="small">
           <TableHead

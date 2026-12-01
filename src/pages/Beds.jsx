@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   Box,
   Button,
@@ -27,12 +29,17 @@ import {
   TableHead,
   TableRow,
   TablePagination,
+  Tabs,
+  Tab,
+  InputAdornment,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import BedIcon from "@mui/icons-material/Bed";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
 import PrintIcon from "@mui/icons-material/Print";
+import HistoryIcon from "@mui/icons-material/History";
+import SearchIcon from "@mui/icons-material/Search";
 import api from "../services/api";
 
 export default function BedManagement() {
@@ -40,12 +47,21 @@ export default function BedManagement() {
   const [patients, setPatients] = useState([]);
   const [masterModal, setMasterModal] = useState(false);
   const [selectedBed, setSelectedBed] = useState(null);
+  const [activeTab, setActiveTab] = useState(0);
+  const [historySearch, setHistorySearch] = useState("");
   const [admittedPage, setAdmittedPage] = useState(0);
+  const [dischargedPatients, setDischargedPatients] = useState([]);
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyRowsPerPage, setHistoryRowsPerPage] = useState(10);
 
   // Storage for global system values
   const [pricingMatrix, setPricingMatrix] = useState({});
   const [admissionPaymentMode, setAdmissionPaymentMode] = useState("CASH");
-  const [admissionSplitPayment, setAdmissionSplitPayment] = useState({ cashAmount: "", upiAmount: "", cardAmount: "" });
+  const [admissionSplitPayment, setAdmissionSplitPayment] = useState({
+    cashAmount: "",
+    upiAmount: "",
+    cardAmount: "",
+  });
 
   const [newBed, setNewBed] = useState({
     bedNumber: "",
@@ -68,7 +84,79 @@ export default function BedManagement() {
     loadBeds();
     loadPatients();
     loadPricingConfigurations();
+    loadDischargedPatients();
   }, []);
+
+  const loadDischargedPatients = async () => {
+    const [bedsRes, summaryRes, reportRes] = await Promise.allSettled([
+      api.get("/api/beds/discharged"),
+      api.get("/api/discharge-summaries"),
+      api.get("/api/reports/discharges"),
+    ]);
+
+    const merged = [];
+    const seen = new Set();
+
+    const addRows = (rows) => {
+      for (const item of rows) {
+        if (!item) continue;
+        const key = [
+          item.patientId || item.patientName || "",
+          item.admissionNumber || item.visitNumber || item.prnIpNo || "",
+          item.dischargeDate || item.dateOfDischarge || "",
+        ].join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push({
+          ...item,
+          admissionNumber:
+            item.admissionNumber || item.visitNumber || item.prnIpNo || "-",
+          admissionDate: item.admissionDate || item.dateOfAdmission || null,
+          dischargeDate: item.dischargeDate || item.dateOfDischarge || null,
+          doctorName: item.doctorName || item.consultant || "-",
+          diagnosis:
+            item.diagnosis ||
+            item.finalDiagnosis ||
+            (item.bedNumber ? `Bed ${item.bedNumber}${item.roomType ? ` (${item.roomType})` : ""}` : "-"),
+          dischargeStatus: item.dischargeStatus || "DISCHARGED",
+        });
+      }
+    };
+
+    if (bedsRes.status === "fulfilled") {
+      const list = Array.isArray(bedsRes.value.data)
+        ? bedsRes.value.data
+        : Array.isArray(bedsRes.value.data?.data)
+          ? bedsRes.value.data.data
+          : [];
+      addRows(list);
+    }
+
+    if (summaryRes.status === "fulfilled") {
+      const list = Array.isArray(summaryRes.value.data)
+        ? summaryRes.value.data
+        : Array.isArray(summaryRes.value.data?.data)
+          ? summaryRes.value.data.data
+          : [];
+      addRows(list);
+    }
+
+    if (reportRes.status === "fulfilled") {
+      const rows = Array.isArray(reportRes.value.data?.rows)
+        ? reportRes.value.data.rows
+        : Array.isArray(reportRes.value.data)
+          ? reportRes.value.data
+          : [];
+      const dischargedOnly = rows.filter(
+        (r) =>
+          r.dischargeDate ||
+          String(r.dischargeStatus || "").toLowerCase().includes("discharg"),
+      );
+      addRows(dischargedOnly);
+    }
+
+    setDischargedPatients(sortNewestFirst(merged));
+  };
 
   const loadBeds = async () => {
     const res = await api.get("/api/beds");
@@ -77,7 +165,7 @@ export default function BedManagement() {
 
   const loadPatients = async () => {
     const res = await api.get("/api/patients");
-    setPatients(res.data.data || []);
+    setPatients(sortNewestFirst(res.data.data || []));
   };
 
   // FETCH MASTER DATABASE CONFIGURATIONS
@@ -119,10 +207,10 @@ export default function BedManagement() {
   // --- STATS CALCULATION ---
   const admissionFee = Number(
     pricingMatrix.IPD_ADMISSION_FEE ||
-      pricingMatrix.ADMISSION_FEE ||
-      pricingMatrix.IPD_ADMISSION_CHARGE ||
-      pricingMatrix.ADMISSION_CHARGE ||
-      0,
+    pricingMatrix.ADMISSION_FEE ||
+    pricingMatrix.IPD_ADMISSION_CHARGE ||
+    pricingMatrix.ADMISSION_CHARGE ||
+    0,
   );
   const admissionSplitTotal = Object.values(admissionSplitPayment).reduce(
     (sum, value) => sum + Number(value || 0),
@@ -138,8 +226,29 @@ export default function BedManagement() {
     admittedPage * admittedRowsPerPage + admittedRowsPerPage,
   );
 
+  const normalizedHistorySearch = historySearch.trim().toLowerCase();
+  const filteredDischargedPatients = dischargedPatients.filter((item) => {
+    if (!normalizedHistorySearch) return true;
+    const prn = item.patientId
+      ? `prn${String(item.patientId).padStart(4, "0")}`
+      : "";
+    return (
+      (item.patientName || "").toLowerCase().includes(normalizedHistorySearch) ||
+      prn.includes(normalizedHistorySearch) ||
+      String(item.patientId || "").toLowerCase().includes(normalizedHistorySearch) ||
+      (item.admissionNumber || "").toLowerCase().includes(normalizedHistorySearch) ||
+      (item.doctorName || "").toLowerCase().includes(normalizedHistorySearch) ||
+      (item.diagnosis || "").toLowerCase().includes(normalizedHistorySearch)
+    );
+  });
+  const paginatedDischargedPatients = filteredDischargedPatients.slice(
+    historyPage * historyRowsPerPage,
+    historyPage * historyRowsPerPage + historyRowsPerPage,
+  );
+
   const handleCreateBed = async () => {
-    if (!newBed.bedNumber) return alert("Please provide a valid Bed Number");
+    if (!newBed.bedNumber)
+      return toast.warning("Please provide a valid Bed Number");
     await api.post("/api/beds", newBed);
     setMasterModal(false);
     setNewBed({
@@ -151,18 +260,31 @@ export default function BedManagement() {
   };
 
   const handleAssignSubmit = async () => {
-    if (!assignmentData.patientId) return alert("Please select a patient");
-    if (admissionPaymentMode === "SPLIT" && Math.abs(admissionSplitTotal - admissionFee) > 0.01) {
-      return alert("Split payment total must equal the admission fee.");
+    if (!assignmentData.patientId)
+      return toast.warning("Please select a patient");
+    if (
+      admissionPaymentMode === "SPLIT" &&
+      Math.abs(admissionSplitTotal - admissionFee) > 0.01
+    ) {
+      return toast.warning("Split payment total must equal the admission fee.");
     }
 
     const admissionPayload = {
       ...assignmentData,
       admissionFee,
       paymentMode: admissionPaymentMode,
-      cashAmount: admissionPaymentMode === "SPLIT" ? Number(admissionSplitPayment.cashAmount || 0) : 0,
-      upiAmount: admissionPaymentMode === "SPLIT" ? Number(admissionSplitPayment.upiAmount || 0) : 0,
-      cardAmount: admissionPaymentMode === "SPLIT" ? Number(admissionSplitPayment.cardAmount || 0) : 0,
+      cashAmount:
+        admissionPaymentMode === "SPLIT"
+          ? Number(admissionSplitPayment.cashAmount || 0)
+          : 0,
+      upiAmount:
+        admissionPaymentMode === "SPLIT"
+          ? Number(admissionSplitPayment.upiAmount || 0)
+          : 0,
+      cardAmount:
+        admissionPaymentMode === "SPLIT"
+          ? Number(admissionSplitPayment.cardAmount || 0)
+          : 0,
     };
     await api.post("/api/beds/assign", admissionPayload);
     setAssignmentData({
@@ -185,10 +307,10 @@ export default function BedManagement() {
 
     const admissionDate = bed.admissionDate
       ? new Date(bed.admissionDate).toLocaleDateString("en-IN", {
-          day: "2-digit",
-          month: "long",
-          year: "numeric",
-        })
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      })
       : "-";
     const admissionAmount = Number(bed.admissionFee || admissionFee).toFixed(2);
 
@@ -221,8 +343,9 @@ export default function BedManagement() {
   const handleDischarge = async (bedId) => {
     if (window.confirm("Confirm discharge and generate final bill?")) {
       const res = await api.post(`/api/beds/discharge/${bedId}`);
-      alert(res.data);
+      toast.success(String(res.data || "Discharge completed successfully."));
       loadBeds();
+      loadDischargedPatients();
     }
   };
 
@@ -251,9 +374,7 @@ export default function BedManagement() {
 
   const loadActiveVisits = async (patientId) => {
     try {
-      const res = await api.get(
-        `/api/visits/active/${patientId}`,
-      );
+      const res = await api.get(`/api/visits/active/${patientId}`);
       setVisits(res.data);
 
       if (res.data.length > 0) {
@@ -270,7 +391,13 @@ export default function BedManagement() {
   };
 
   return (
-    <Box sx={{ p: { xs: 2, md: 4 }, backgroundColor: "#f8fafc", minHeight: "100vh" }}>
+    <Box
+      sx={{
+        p: { xs: 2, md: 4 },
+        backgroundColor: "#f8fafc",
+        minHeight: "100vh",
+      }}
+    >
       <Box
         sx={{
           display: "flex",
@@ -282,112 +409,799 @@ export default function BedManagement() {
         }}
       >
         <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap">
-          <Chip icon={<BedIcon />} label={`Total: ${totalBeds}`} variant="outlined" sx={{ fontWeight: 700 }} />
-          <Chip icon={<CheckCircleIcon />} label={`Available: ${availableBeds}`} sx={{ fontWeight: 700, bgcolor: "#dcfce7", color: "#166534" }} />
-          <Chip icon={<ErrorIcon />} label={`Occupied: ${occupiedBeds}`} sx={{ fontWeight: 700, bgcolor: "#fee2e2", color: "#b91c1c" }} />
+          <Chip
+            icon={<BedIcon />}
+            label={`Total: ${totalBeds}`}
+            variant="outlined"
+            sx={{ fontWeight: 700 }}
+          />
+          <Chip
+            icon={<CheckCircleIcon />}
+            label={`Available: ${availableBeds}`}
+            sx={{ fontWeight: 700, bgcolor: "#dcfce7", color: "#166534" }}
+          />
+          <Chip
+            icon={<ErrorIcon />}
+            label={`Occupied: ${occupiedBeds}`}
+            sx={{ fontWeight: 700, bgcolor: "#fee2e2", color: "#b91c1c" }}
+          />
         </Stack>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setMasterModal(true)} sx={{ alignSelf: { xs: "flex-start", sm: "auto" }, height: 48, px: 3, borderRadius: 2, textTransform: "none", fontWeight: 800, bgcolor: "#059669" }}>
+        <Button
+          variant="contained"
+          startIcon={<AddIcon />}
+          onClick={() => setMasterModal(true)}
+          sx={{
+            alignSelf: { xs: "flex-start", sm: "auto" },
+            height: 48,
+            px: 3,
+            borderRadius: 2,
+            textTransform: "none",
+            fontWeight: 800,
+            bgcolor: "#059669",
+          }}
+        >
           Add New Bed
         </Button>
       </Box>
 
-      <Paper elevation={0} sx={{ p: { xs: 2, md: 3 }, mb: 3, border: "1px solid #dbe4f0", borderRadius: 3 }}>
-        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2, gap: 1, flexWrap: "wrap" }}>
-          <Box>
-            <Typography variant="h5" sx={{ fontWeight: 800, color: "#0f2854" }}>Bed Availability</Typography>
-            <Typography variant="body2" sx={{ color: "#587196", mt: 0.5 }}>Choose a vacant bed to begin a patient admission.</Typography>
-          </Box>
-          <Chip label={`${availableBeds} Vacant`} color="success" size="small" sx={{ fontWeight: 700 }} />
-        </Box>
-        <Grid container spacing={2}>
-          {beds.map((bed) => {
-            const style = getStatusStyle(bed.status);
-            const isSelected = selectedBed?.id === bed.id;
-            return (
-              <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={bed.id}>
-                <Card sx={{ height: "100%", borderRadius: 3, border: `1px solid ${isSelected ? "#2563eb" : style.border}`, boxShadow: isSelected ? "0 0 0 2px #bfdbfe" : "none" }}>
-                  <CardContent sx={{ p: 0, "&:last-child": { pb: 0 } }}>
-                    <Box sx={{ p: 1.5, display: "flex", justifyContent: "space-between", alignItems: "center", bgcolor: style.bg, borderBottom: `1px solid ${style.border}` }}>
-                      <Typography variant="h6" sx={{ fontWeight: 800 }}>{bed.bedNumber}</Typography>
-                      <Chip label={bed.status} size="small" sx={{ fontWeight: 800, color: style.color, bgcolor: "#fff", border: `1px solid ${style.color}` }} />
-                    </Box>
-                    <Box sx={{ p: 1.5 }}>
-                      <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, mb: 1.5 }}>
-                        <Typography variant="body2" sx={{ color: "#64748b", fontWeight: 700 }}>{bed.roomType}</Typography>
-                        <Typography variant="body2" sx={{ color: "#1e3a8a", fontWeight: 800 }}>₹{Number(bed.pricePerDay || 0).toFixed(2)}/day</Typography>
-                      </Box>
-                      {bed.status === "VACANT" ? (
-                        <Button fullWidth variant="contained" onClick={() => { setSelectedBed(bed); setAssignmentData((prev) => ({ ...prev, bedId: bed.id })); }} sx={{ borderRadius: 2, textTransform: "none", fontWeight: 800 }}>
-                          {isSelected ? "Selected" : "Assign Patient"}
-                        </Button>
-                      ) : (
-                        <Box sx={{ bgcolor: "#fff5f5", border: "1px solid #fecaca", borderRadius: 2, p: 1.25 }}>
-                          <Typography variant="caption" sx={{ color: "#dc2626", fontWeight: 800 }}>OCCUPIED BY</Typography>
-                          <Typography variant="body2" sx={{ fontWeight: 800, mt: 0.25 }}>{bed.patientName || "Unknown Patient"}</Typography>
-                          <Typography variant="caption" sx={{ color: "#64748b" }}>{bed.patientId ? `PRN${String(bed.patientId).padStart(4, "0")}` : "-"}</Typography>
-                        </Box>
-                      )}
-                    </Box>
-                  </CardContent>
-                </Card>
-              </Grid>
-            );
-          })}
-        </Grid>
+      <Paper
+        elevation={0}
+        sx={{
+          mb: 3,
+          px: 2,
+          border: "1px solid #dbe4f0",
+          borderRadius: 3,
+        }}
+      >
+        <Tabs
+          value={activeTab}
+          onChange={(_, next) => setActiveTab(next)}
+          sx={{
+            minHeight: 52,
+            "& .MuiTab-root": {
+              minHeight: 52,
+              textTransform: "none",
+              fontWeight: 700,
+              fontSize: 14,
+            },
+          }}
+        >
+          <Tab
+            icon={<BedIcon fontSize="small" />}
+            iconPosition="start"
+            label="Admission"
+          />
+          <Tab
+            icon={<HistoryIcon fontSize="small" />}
+            iconPosition="start"
+            label={`Admission History (${dischargedPatients.length})`}
+          />
+        </Tabs>
       </Paper>
 
-      <Grid container spacing={3} alignItems="flex-start">
-        <Grid size={{ xs: 12, lg: 4 }}>
-          <Paper elevation={0} sx={{ p: 3, border: "1px solid #dbe4f0", borderRadius: 3, position: { lg: "sticky" }, top: 20 }}>
-            <Typography variant="h5" sx={{ fontWeight: 800, color: "#0f2854" }}>Patient Admission</Typography>
-            <Typography variant="body2" sx={{ color: "#587196", mt: 0.5, mb: 2.5 }}>Select a vacant bed above, then enter admission details.</Typography>
-            <Box sx={{ mb: 2, p: 1.5, borderRadius: 2, bgcolor: selectedBed ? "#eff6ff" : "#f8fafc", border: "1px solid", borderColor: selectedBed ? "#bfdbfe" : "#e2e8f0" }}>
-              <Typography variant="caption" sx={{ color: "#64748b", fontWeight: 800 }}>SELECTED BED</Typography>
-              <Typography sx={{ fontWeight: 800, color: "#1e3a8a", mt: 0.25 }}>{selectedBed ? `${selectedBed.bedNumber} · ${selectedBed.roomType}` : "Choose a vacant bed"}</Typography>
-            </Box>
-            <Stack spacing={2}>
-              <Autocomplete fullWidth options={patients} getOptionLabel={(option) => `${option.patientCode || `PRN${String(option.id).padStart(4, "0")}`} - ${option.name || ""}`} value={patients.find((p) => String(p.id) === String(assignmentData.patientId)) || null} onChange={async (event, newValue) => {
-                if (newValue) {
-                  setAssignmentData((prev) => ({ ...prev, patientId: newValue.id, patientName: newValue.name, visitId: "", visitNumber: "" }));
-                  await loadActiveVisits(newValue.id);
-                } else {
-                  setAssignmentData((prev) => ({ ...prev, patientId: "", patientName: "", visitId: "", visitNumber: "" }));
-                  setVisits([]);
-                }
-              }} renderInput={(params) => <TextField {...params} label="Search Patient" placeholder="Type PRN / Patient Name" />} isOptionEqualToValue={(option, value) => option.id === value.id} />
-              <Autocomplete fullWidth options={visits} disabled={visits.length === 0} getOptionLabel={(option) => option.visitNumber || ""} value={visits.find((v) => String(v.id) === String(assignmentData.visitId)) || null} onChange={(event, newValue) => setAssignmentData((prev) => ({ ...prev, visitId: newValue?.id || "", visitNumber: newValue?.visitNumber || "" }))} renderInput={(params) => <TextField {...params} label="Search Visit" placeholder="Type Visit Number" />} isOptionEqualToValue={(option, value) => option.id === value.id} />
-              <TextField label="Admission Date" type="date" fullWidth InputLabelProps={{ shrink: true }} value={assignmentData.admissionDate} onChange={(e) => setAssignmentData({ ...assignmentData, admissionDate: e.target.value })} />
-              <Box sx={{ p: 1.5, border: "1px dashed #bfdbfe", borderRadius: 2, bgcolor: "#f8fbff" }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#1e3a8a", mb: 1 }}>Admission Fee: ₹{admissionFee.toFixed(2)}</Typography>
-                <FormControl fullWidth size="small"><InputLabel>Payment Mode</InputLabel><Select value={admissionPaymentMode} label="Payment Mode" onChange={(e) => setAdmissionPaymentMode(e.target.value)}><MenuItem value="CASH">Cash</MenuItem><MenuItem value="UPI">UPI</MenuItem><MenuItem value="CARD">Card</MenuItem><MenuItem value="SPLIT">Split Payment</MenuItem><MenuItem value="PAY_LATER">Charge to IPD Bill</MenuItem></Select></FormControl>
-                {admissionPaymentMode === "SPLIT" && <Box sx={{ display: "flex", gap: 1, mt: 1.5, flexWrap: "wrap" }}><TextField size="small" type="number" label="Cash" value={admissionSplitPayment.cashAmount} onChange={(e) => setAdmissionSplitPayment({ ...admissionSplitPayment, cashAmount: e.target.value })} inputProps={{ min: 0 }} sx={{ flex: 1, minWidth: 90 }} /><TextField size="small" type="number" label="UPI" value={admissionSplitPayment.upiAmount} onChange={(e) => setAdmissionSplitPayment({ ...admissionSplitPayment, upiAmount: e.target.value })} inputProps={{ min: 0 }} sx={{ flex: 1, minWidth: 90 }} /><TextField size="small" type="number" label="Card" value={admissionSplitPayment.cardAmount} onChange={(e) => setAdmissionSplitPayment({ ...admissionSplitPayment, cardAmount: e.target.value })} inputProps={{ min: 0 }} sx={{ flex: 1, minWidth: 90 }} /><Typography variant="caption" sx={{ width: "100%", color: Math.abs(admissionSplitTotal - admissionFee) <= 0.01 ? "success.main" : "error.main" }}>Split total: ₹{admissionSplitTotal.toFixed(2)} / ₹{admissionFee.toFixed(2)}</Typography></Box>}
+      {activeTab === 0 && (
+        <>
+          <Paper
+            elevation={0}
+            sx={{
+              p: { xs: 2, md: 3 },
+              mb: 3,
+              border: "1px solid #dbe4f0",
+              borderRadius: 3,
+            }}
+          >
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                mb: 2,
+                gap: 1,
+                flexWrap: "wrap",
+              }}
+            >
+              <Box>
+                <Typography variant="h5" sx={{ fontWeight: 800, color: "#0f2854" }}>
+                  Bed Availability
+                </Typography>
+                <Typography variant="body2" sx={{ color: "#587196", mt: 0.5 }}>
+                  Choose a vacant bed to begin a patient admission.
+                </Typography>
               </Box>
-              <Button variant="contained" fullWidth disabled={!selectedBed} onClick={handleAssignSubmit} sx={{ height: 48, borderRadius: 2, textTransform: "none", fontWeight: 800 }}>{selectedBed ? `Admit to ${selectedBed.bedNumber}` : "Select a Bed to Admit"}</Button>
-            </Stack>
-          </Paper>
-        </Grid>
-
-        <Grid size={{ xs: 12, lg: 8 }}>
-          <Paper elevation={0} sx={{ border: "1px solid #dbe4f0", borderRadius: 3, overflow: "hidden" }}>
-            <Box sx={{ px: 2.5, py: 2, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1, flexWrap: "wrap", borderBottom: "1px solid #e2e8f0" }}>
-              <Box><Typography variant="h5" sx={{ fontWeight: 800, color: "#0f2854" }}>Admitted Patient Directory</Typography><Typography variant="body2" sx={{ color: "#587196", mt: 0.5 }}>Admission fee receipts and current bed occupancy.</Typography></Box>
-              <Chip label={`${admittedPatients.length} Admitted`} size="small" color="error" sx={{ fontWeight: 700 }} />
+              <Chip
+                label={`${availableBeds} Vacant`}
+                color="success"
+                size="small"
+                sx={{ fontWeight: 700 }}
+              />
             </Box>
-            <TableContainer>
-              <Table size="small" sx={{ minWidth: 700 }}>
-                <TableHead><TableRow sx={{ bgcolor: "#1e40af" }}>{["Patient", "PRN", "Bed", "Ward", "Admitted", "Stay", "Actions"].map((heading) => <TableCell key={heading} sx={{ color: "#fff", fontWeight: 800, whiteSpace: "nowrap" }}>{heading}</TableCell>)}</TableRow></TableHead>
-                <TableBody>
-                  {paginatedAdmittedPatients.length === 0 ? <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: "#64748b" }}>No patients are currently admitted.</TableCell></TableRow> : paginatedAdmittedPatients.map((bed) => {
-                    const stayDays = bed.admissionDate ? Math.max(1, Math.ceil((new Date().getTime() - new Date(bed.admissionDate).getTime()) / 86400000)) : 0;
-                    return <TableRow key={bed.id} hover><TableCell sx={{ fontWeight: 700 }}>{bed.patientName || "Unknown Patient"}</TableCell><TableCell>{bed.patientId ? `PRN${String(bed.patientId).padStart(4, "0")}` : "-"}</TableCell><TableCell sx={{ fontWeight: 800, color: "#1e3a8a" }}>{bed.bedNumber}</TableCell><TableCell>{bed.roomType}</TableCell><TableCell>{bed.admissionDate ? new Date(bed.admissionDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-"}</TableCell><TableCell>{stayDays ? `${stayDays} Day(s)` : "-"}</TableCell><TableCell sx={{ whiteSpace: "nowrap" }}><Button size="small" startIcon={<PrintIcon />} onClick={() => handlePrintAdmissionReceipt(bed)} sx={{ textTransform: "none", fontWeight: 700 }}>Receipt</Button><Button size="small" color="error" onClick={() => handleDischarge(bed.id)} sx={{ textTransform: "none", fontWeight: 700 }}>Discharge</Button></TableCell></TableRow>;
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
-            <TablePagination component="div" count={admittedPatients.length} page={admittedPage} onPageChange={(event, page) => setAdmittedPage(page)} rowsPerPage={admittedRowsPerPage} rowsPerPageOptions={[admittedRowsPerPage]} />
+            <Grid container spacing={2}>
+              {beds.map((bed) => {
+                const style = getStatusStyle(bed.status);
+                const isSelected = selectedBed?.id === bed.id;
+                return (
+                  <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={bed.id}>
+                    <Card
+                      sx={{
+                        height: "100%",
+                        borderRadius: 3,
+                        border: `1px solid ${isSelected ? "#2563eb" : style.border}`,
+                        boxShadow: isSelected ? "0 0 0 2px #bfdbfe" : "none",
+                      }}
+                    >
+                      <CardContent sx={{ p: 0, "&:last-child": { pb: 0 } }}>
+                        <Box
+                          sx={{
+                            p: 1.5,
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            bgcolor: style.bg,
+                            borderBottom: `1px solid ${style.border}`,
+                          }}
+                        >
+                          <Typography variant="h6" sx={{ fontWeight: 800 }}>
+                            {bed.bedNumber}
+                          </Typography>
+                          <Chip
+                            label={bed.status}
+                            size="small"
+                            sx={{
+                              fontWeight: 800,
+                              color: style.color,
+                              bgcolor: "#fff",
+                              border: `1px solid ${style.color}`,
+                            }}
+                          />
+                        </Box>
+                        <Box sx={{ p: 1.5 }}>
+                          <Box
+                            sx={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: 1,
+                              mb: 1.5,
+                            }}
+                          >
+                            <Typography
+                              variant="body2"
+                              sx={{ color: "#64748b", fontWeight: 700 }}
+                            >
+                              {bed.roomType}
+                            </Typography>
+                            <Typography
+                              variant="body2"
+                              sx={{ color: "#1e3a8a", fontWeight: 800 }}
+                            >
+                              ₹{Number(bed.pricePerDay || 0).toFixed(2)}/day
+                            </Typography>
+                          </Box>
+                          {bed.status === "VACANT" ? (
+                            <Button
+                              fullWidth
+                              variant="contained"
+                              onClick={() => {
+                                setSelectedBed(bed);
+                                setAssignmentData((prev) => ({
+                                  ...prev,
+                                  bedId: bed.id,
+                                }));
+                              }}
+                              sx={{
+                                borderRadius: 2,
+                                textTransform: "none",
+                                fontWeight: 800,
+                              }}
+                            >
+                              {isSelected ? "Selected" : "Assign Patient"}
+                            </Button>
+                          ) : (
+                            <Box
+                              sx={{
+                                bgcolor: "#fff5f5",
+                                border: "1px solid #fecaca",
+                                borderRadius: 2,
+                                p: 1.25,
+                              }}
+                            >
+                              <Typography
+                                variant="caption"
+                                sx={{ color: "#dc2626", fontWeight: 800 }}
+                              >
+                                OCCUPIED BY
+                              </Typography>
+                              <Typography
+                                variant="body2"
+                                sx={{ fontWeight: 800, mt: 0.25 }}
+                              >
+                                {bed.patientName || "Unknown Patient"}
+                              </Typography>
+                              <Typography
+                                variant="caption"
+                                sx={{ color: "#64748b" }}
+                              >
+                                {bed.patientId
+                                  ? `PRN${String(bed.patientId).padStart(4, "0")}`
+                                  : "-"}
+                              </Typography>
+                            </Box>
+                          )}
+                        </Box>
+                      </CardContent>
+                    </Card>
+                  </Grid>
+                );
+              })}
+            </Grid>
           </Paper>
-        </Grid>
-      </Grid>
+
+          <Grid container spacing={3} alignItems="flex-start">
+            <Grid size={{ xs: 12, lg: 4 }}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 3,
+                  border: "1px solid #dbe4f0",
+                  borderRadius: 3,
+                  position: { lg: "sticky" },
+                  top: 20,
+                }}
+              >
+                <Typography variant="h5" sx={{ fontWeight: 800, color: "#0f2854" }}>
+                  Patient Admission
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ color: "#587196", mt: 0.5, mb: 2.5 }}
+                >
+                  Select a vacant bed above, then enter admission details.
+                </Typography>
+                <Box
+                  sx={{
+                    mb: 2,
+                    p: 1.5,
+                    borderRadius: 2,
+                    bgcolor: selectedBed ? "#eff6ff" : "#f8fafc",
+                    border: "1px solid",
+                    borderColor: selectedBed ? "#bfdbfe" : "#e2e8f0",
+                  }}
+                >
+                  <Typography
+                    variant="caption"
+                    sx={{ color: "#64748b", fontWeight: 800 }}
+                  >
+                    SELECTED BED
+                  </Typography>
+                  <Typography sx={{ fontWeight: 800, color: "#1e3a8a", mt: 0.25 }}>
+                    {selectedBed
+                      ? `${selectedBed.bedNumber} · ${selectedBed.roomType}`
+                      : "Choose a vacant bed"}
+                  </Typography>
+                </Box>
+                <Stack spacing={2}>
+                  <Autocomplete
+                    fullWidth
+                    options={patients}
+                    getOptionLabel={(option) =>
+                      `${option.patientCode || `PRN${String(option.id).padStart(4, "0")}`} - ${option.name || ""}`
+                    }
+                    value={
+                      patients.find(
+                        (p) => String(p.id) === String(assignmentData.patientId),
+                      ) || null
+                    }
+                    onChange={async (event, newValue) => {
+                      if (newValue) {
+                        setAssignmentData((prev) => ({
+                          ...prev,
+                          patientId: newValue.id,
+                          patientName: newValue.name,
+                          visitId: "",
+                          visitNumber: "",
+                        }));
+                        await loadActiveVisits(newValue.id);
+                      } else {
+                        setAssignmentData((prev) => ({
+                          ...prev,
+                          patientId: "",
+                          patientName: "",
+                          visitId: "",
+                          visitNumber: "",
+                        }));
+                        setVisits([]);
+                      }
+                    }}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Search Patient"
+                        placeholder="Type PRN / Patient Name"
+                      />
+                    )}
+                    isOptionEqualToValue={(option, value) => option.id === value.id}
+                  />
+                  <Autocomplete
+                    fullWidth
+                    options={visits}
+                    disabled={visits.length === 0}
+                    getOptionLabel={(option) => option.visitNumber || ""}
+                    value={
+                      visits.find(
+                        (v) => String(v.id) === String(assignmentData.visitId),
+                      ) || null
+                    }
+                    onChange={(event, newValue) =>
+                      setAssignmentData((prev) => ({
+                        ...prev,
+                        visitId: newValue?.id || "",
+                        visitNumber: newValue?.visitNumber || "",
+                      }))
+                    }
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Search Visit"
+                        placeholder="Type Visit Number"
+                      />
+                    )}
+                    isOptionEqualToValue={(option, value) => option.id === value.id}
+                  />
+                  <TextField
+                    label="Admission Date"
+                    type="date"
+                    fullWidth
+                    InputLabelProps={{ shrink: true }}
+                    value={assignmentData.admissionDate}
+                    onChange={(e) =>
+                      setAssignmentData({
+                        ...assignmentData,
+                        admissionDate: e.target.value,
+                      })
+                    }
+                  />
+                  <Box
+                    sx={{
+                      p: 1.5,
+                      border: "1px dashed #bfdbfe",
+                      borderRadius: 2,
+                      bgcolor: "#f8fbff",
+                    }}
+                  >
+                    <Typography
+                      variant="subtitle2"
+                      sx={{ fontWeight: 800, color: "#1e3a8a", mb: 1 }}
+                    >
+                      Admission Fee: ₹{admissionFee.toFixed(2)}
+                    </Typography>
+                    <FormControl fullWidth size="small">
+                      <InputLabel>Payment Mode</InputLabel>
+                      <Select
+                        value={admissionPaymentMode}
+                        label="Payment Mode"
+                        onChange={(e) => setAdmissionPaymentMode(e.target.value)}
+                      >
+                        <MenuItem value="CASH">Cash</MenuItem>
+                        <MenuItem value="UPI">UPI</MenuItem>
+                        <MenuItem value="CARD">Card</MenuItem>
+                        <MenuItem value="SPLIT">Split Payment</MenuItem>
+                        <MenuItem value="PAY_LATER">Charge to IPD Bill</MenuItem>
+                      </Select>
+                    </FormControl>
+                    {admissionPaymentMode === "SPLIT" && (
+                      <Box
+                        sx={{ display: "flex", gap: 1, mt: 1.5, flexWrap: "wrap" }}
+                      >
+                        <TextField
+                          size="small"
+                          type="number"
+                          label="Cash"
+                          value={admissionSplitPayment.cashAmount}
+                          onChange={(e) =>
+                            setAdmissionSplitPayment({
+                              ...admissionSplitPayment,
+                              cashAmount: e.target.value,
+                            })
+                          }
+                          inputProps={{ min: 0 }}
+                          sx={{ flex: 1, minWidth: 90 }}
+                        />
+                        <TextField
+                          size="small"
+                          type="number"
+                          label="UPI"
+                          value={admissionSplitPayment.upiAmount}
+                          onChange={(e) =>
+                            setAdmissionSplitPayment({
+                              ...admissionSplitPayment,
+                              upiAmount: e.target.value,
+                            })
+                          }
+                          inputProps={{ min: 0 }}
+                          sx={{ flex: 1, minWidth: 90 }}
+                        />
+                        <TextField
+                          size="small"
+                          type="number"
+                          label="Card"
+                          value={admissionSplitPayment.cardAmount}
+                          onChange={(e) =>
+                            setAdmissionSplitPayment({
+                              ...admissionSplitPayment,
+                              cardAmount: e.target.value,
+                            })
+                          }
+                          inputProps={{ min: 0 }}
+                          sx={{ flex: 1, minWidth: 90 }}
+                        />
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            width: "100%",
+                            color:
+                              Math.abs(admissionSplitTotal - admissionFee) <= 0.01
+                                ? "success.main"
+                                : "error.main",
+                          }}
+                        >
+                          Split total: ₹{admissionSplitTotal.toFixed(2)} / ₹
+                          {admissionFee.toFixed(2)}
+                        </Typography>
+                      </Box>
+                    )}
+                  </Box>
+                  <Button
+                    variant="contained"
+                    fullWidth
+                    disabled={!selectedBed}
+                    onClick={handleAssignSubmit}
+                    sx={{
+                      height: 48,
+                      borderRadius: 2,
+                      textTransform: "none",
+                      fontWeight: 800,
+                    }}
+                  >
+                    {selectedBed
+                      ? `Admit to ${selectedBed.bedNumber}`
+                      : "Select a Bed to Admit"}
+                  </Button>
+                </Stack>
+              </Paper>
+            </Grid>
+
+            <Grid size={{ xs: 12, lg: 8 }}>
+              <Paper
+                elevation={0}
+                sx={{
+                  border: "1px solid #dbe4f0",
+                  borderRadius: 3,
+                  overflow: "hidden",
+                }}
+              >
+                <Box
+                  sx={{
+                    px: 2.5,
+                    py: 2,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 1,
+                    flexWrap: "wrap",
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <Box>
+                    <Typography
+                      variant="h5"
+                      sx={{ fontWeight: 800, color: "#0f2854" }}
+                    >
+                      Admitted Patient Directory
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: "#587196", mt: 0.5 }}>
+                      Admission fee receipts and current bed occupancy.
+                    </Typography>
+                  </Box>
+                  <Chip
+                    label={`${admittedPatients.length} Admitted`}
+                    size="small"
+                    color="error"
+                    sx={{ fontWeight: 700 }}
+                  />
+                </Box>
+                <TableContainer>
+                  <Table size="small" sx={{ minWidth: 700 }}>
+                    <TableHead>
+                      <TableRow sx={{ bgcolor: "#1e40af" }}>
+                        {[
+                          "Patient",
+                          "PRN",
+                          "Bed",
+                          "Ward",
+                          "Admitted",
+                          "Stay",
+                          "Actions",
+                        ].map((heading) => (
+                          <TableCell
+                            key={heading}
+                            sx={{
+                              color: "#fff",
+                              fontWeight: 800,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {heading}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {paginatedAdmittedPatients.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={7}
+                            align="center"
+                            sx={{ py: 4, color: "#64748b" }}
+                          >
+                            No patients are currently admitted.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        paginatedAdmittedPatients.map((bed) => {
+                          const stayDays = bed.admissionDate
+                            ? Math.max(
+                              1,
+                              Math.ceil(
+                                (new Date().getTime() -
+                                  new Date(bed.admissionDate).getTime()) /
+                                86400000,
+                              ),
+                            )
+                            : 0;
+                          return (
+                            <TableRow key={bed.id} hover>
+                              <TableCell sx={{ fontWeight: 700 }}>
+                                {bed.patientName || "Unknown Patient"}
+                              </TableCell>
+                              <TableCell>
+                                {bed.patientId
+                                  ? `PRN${String(bed.patientId).padStart(4, "0")}`
+                                  : "-"}
+                              </TableCell>
+                              <TableCell sx={{ fontWeight: 800, color: "#1e3a8a" }}>
+                                {bed.bedNumber}
+                              </TableCell>
+                              <TableCell>{bed.roomType}</TableCell>
+                              <TableCell>
+                                {bed.admissionDate
+                                  ? new Date(bed.admissionDate).toLocaleDateString(
+                                    "en-IN",
+                                    {
+                                      day: "2-digit",
+                                      month: "short",
+                                      year: "numeric",
+                                    },
+                                  )
+                                  : "-"}
+                              </TableCell>
+                              <TableCell>
+                                {stayDays ? `${stayDays} Day(s)` : "-"}
+                              </TableCell>
+                              <TableCell sx={{ whiteSpace: "nowrap" }}>
+                                <Button
+                                  size="small"
+                                  startIcon={<PrintIcon />}
+                                  onClick={() => handlePrintAdmissionReceipt(bed)}
+                                  sx={{ textTransform: "none", fontWeight: 700 }}
+                                >
+                                  Receipt
+                                </Button>
+                                <Button
+                                  size="small"
+                                  color="error"
+                                  onClick={() => handleDischarge(bed.id)}
+                                  sx={{ textTransform: "none", fontWeight: 700 }}
+                                >
+                                  Discharge
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+                <TablePagination
+                  component="div"
+                  count={admittedPatients.length}
+                  page={admittedPage}
+                  onPageChange={(event, page) => setAdmittedPage(page)}
+                  rowsPerPage={admittedRowsPerPage}
+                  rowsPerPageOptions={[admittedRowsPerPage]}
+                />
+              </Paper>
+            </Grid>
+          </Grid>
+        </>
+      )}
+
+      {activeTab === 1 && (
+        <Paper
+          elevation={0}
+          sx={{
+            border: "1px solid #dbe4f0",
+            borderRadius: 3,
+            overflow: "hidden",
+          }}
+        >
+          <Box
+            sx={{
+              px: 2.5,
+              py: 2,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: { xs: "stretch", sm: "center" },
+              flexDirection: { xs: "column", sm: "row" },
+              gap: 1.5,
+              borderBottom: "1px solid #e2e8f0",
+            }}
+          >
+            <Box>
+              <Typography
+                variant="h5"
+                sx={{ fontWeight: 800, color: "#0f2854" }}
+              >
+                Discharged Patients History
+              </Typography>
+              <Typography variant="body2" sx={{ color: "#587196", mt: 0.5 }}>
+                List of all discharged patients, admission dates, stay duration, and status.
+              </Typography>
+            </Box>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={1.5}
+              alignItems={{ xs: "stretch", sm: "center" }}
+            >
+              <TextField
+                size="small"
+                placeholder="Search patient, PRN, doctor, diagnosis..."
+                value={historySearch}
+                onChange={(e) => {
+                  setHistorySearch(e.target.value);
+                  setHistoryPage(0);
+                }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" />
+                    </InputAdornment>
+                  ),
+                }}
+                sx={{ minWidth: { xs: "100%", sm: 280 } }}
+              />
+              <Chip
+                label={`${filteredDischargedPatients.length} Discharged`}
+                size="small"
+                color="success"
+                sx={{ fontWeight: 700, alignSelf: { xs: "flex-start", sm: "center" } }}
+              />
+            </Stack>
+          </Box>
+          <TableContainer>
+            <Table size="small" sx={{ minWidth: 760 }}>
+              <TableHead>
+                <TableRow sx={{ bgcolor: "#1e40af" }}>
+                  {[
+                    "Patient",
+                    "PRN",
+                    "Admission No.",
+                    "Doctor",
+                    "Admitted",
+                    "Discharged",
+                    "Diagnosis",
+                    "Status",
+                  ].map((heading) => (
+                    <TableCell
+                      key={heading}
+                      sx={{
+                        color: "#fff",
+                        fontWeight: 800,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {heading}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {paginatedDischargedPatients.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={8}
+                      align="center"
+                      sx={{ py: 4, color: "#64748b" }}
+                    >
+                      No discharged patients found.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedDischargedPatients.map((item, idx) => (
+                    <TableRow
+                      key={item.id || item.admissionNumber || idx}
+                      hover
+                    >
+                      <TableCell sx={{ fontWeight: 700 }}>
+                        {item.patientName ||
+                          (item.patientId ? `Patient ${item.patientId}` : "Unknown Patient")}
+                      </TableCell>
+                      <TableCell>
+                        {item.patientId
+                          ? `PRN${String(item.patientId).padStart(4, "0")}`
+                          : "-"}
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 700, color: "#1e3a8a" }}>
+                        {item.admissionNumber || "-"}
+                      </TableCell>
+                      <TableCell>{item.doctorName || "-"}</TableCell>
+                      <TableCell>
+                        {item.admissionDate
+                          ? new Date(item.admissionDate).toLocaleDateString(
+                            "en-IN",
+                            {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            },
+                          )
+                          : "-"}
+                      </TableCell>
+                      <TableCell>
+                        {item.dischargeDate
+                          ? new Date(item.dischargeDate).toLocaleDateString(
+                            "en-IN",
+                            {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            },
+                          )
+                          : "-"}
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 220 }}>
+                        {item.diagnosis || "-"}
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          label={item.dischargeStatus || "DISCHARGED"}
+                          size="small"
+                          sx={{
+                            fontWeight: 700,
+                            bgcolor: "#dcfce7",
+                            color: "#166534",
+                          }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          <TablePagination
+            component="div"
+            count={filteredDischargedPatients.length}
+            page={historyPage}
+            onPageChange={(event, page) => setHistoryPage(page)}
+            rowsPerPage={historyRowsPerPage}
+            onRowsPerPageChange={(event) => {
+              setHistoryRowsPerPage(parseInt(event.target.value, 10));
+              setHistoryPage(0);
+            }}
+            rowsPerPageOptions={[5, 10, 25]}
+          />
+        </Paper>
+      )}
       {/* MODAL: CREATE BED */}
       <Dialog
         open={masterModal}
@@ -486,7 +1300,6 @@ export default function BedManagement() {
           </Button>
         </DialogActions>
       </Dialog>
-
     </Box>
   );
 }

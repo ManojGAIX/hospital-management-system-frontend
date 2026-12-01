@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 
 import {
   Box,
@@ -23,9 +25,6 @@ import {
 import DeleteIcon from "@mui/icons-material/Delete";
 import AddCircleIcon from "@mui/icons-material/AddCircle";
 import SaveIcon from "@mui/icons-material/Save";
-import Snackbar from "@mui/material/Snackbar";
-import Alert from "@mui/material/Alert";
-
 export default function ProcedureBilling() {
   const [patients, setPatients] = useState([]);
   const [visits, setVisits] = useState([]);
@@ -43,20 +42,6 @@ export default function ProcedureBilling() {
 
   const [paymentMode, setPaymentMode] = useState("CASH");
 
-  const [notification, setNotification] = useState({
-    open: false,
-    message: "",
-    severity: "success",
-  });
-
-  const showNotification = (message, severity = "success") => {
-    setNotification({
-      open: true,
-      message,
-      severity,
-    });
-  };
-
   useEffect(() => {
     loadPatients();
     loadProcedures();
@@ -64,12 +49,12 @@ export default function ProcedureBilling() {
 
   const loadPatients = async () => {
     const res = await api.get("/api/patients");
-    setPatients(res.data.data || []);
+    setPatients(sortNewestFirst(res.data.data || []));
   };
 
   const loadProcedures = async () => {
     const res = await api.get("/api/procedures");
-    setProcedures(res.data);
+    setProcedures(sortNewestFirst(res.data));
   };
 
   const handlePatientChange = async (value) => {
@@ -105,6 +90,8 @@ export default function ProcedureBilling() {
       {
         procedureId: "",
         procedureName: "",
+        unitPrice: 0,
+        quantity: 1,
         amount: 0,
       },
     ]);
@@ -112,13 +99,35 @@ export default function ProcedureBilling() {
 
   const handleProcedureChange = (index, procedureId) => {
     const procedure = procedures.find((p) => p.id === procedureId);
-
     const updated = [...items];
+    const qty = Math.max(1, Number(updated[index]?.quantity || 1));
+    const unitPrice = Number(procedure?.charge || 0);
 
     updated[index] = {
       procedureId,
-      procedureName: procedure.procedureName,
-      amount: procedure.charge,
+      procedureName: procedure?.procedureName || "",
+      unitPrice,
+      quantity: qty,
+      amount: unitPrice * qty,
+    };
+
+    setItems(updated);
+  };
+
+  const handleQuantityChange = (index, rawQty) => {
+    const updated = [...items];
+    const qty = Math.max(1, parseInt(rawQty || 1, 10) || 1);
+    const current = updated[index];
+    const unitPrice = Number(
+      current.unitPrice ??
+        (current.quantity ? Number(current.amount || 0) / Number(current.quantity) : current.amount || 0),
+    );
+
+    updated[index] = {
+      ...current,
+      unitPrice,
+      quantity: qty,
+      amount: unitPrice * qty,
     };
 
     setItems(updated);
@@ -139,19 +148,19 @@ export default function ProcedureBilling() {
   const saveBill = async () => {
     // Patient Validation
     if (!patientId || !patientName?.trim()) {
-      alert("Please select a patient");
+      toast.warning("Please select a patient");
       return;
     }
 
     // Visit Validation
     if (!visitId) {
-      alert("Please select a visit");
+      toast.warning("Please select a visit");
       return;
     }
 
     // Procedure Validation
     if (items.length === 0) {
-      alert("Please add at least one procedure");
+      toast.warning("Please add at least one procedure");
       return;
     }
 
@@ -170,7 +179,7 @@ export default function ProcedureBilling() {
     try {
       await api.post("/api/procedure-bills", payload);
 
-      alert("Procedure Bill Saved");
+      toast.success("Procedure Bill Saved");
 
       setPatientId("");
       setPatientName("");
@@ -180,7 +189,7 @@ export default function ProcedureBilling() {
       setDiscount(0);
     } catch (err) {
       console.error(err);
-      alert("Failed");
+      toast.error("Failed");
     }
   };
 
@@ -197,9 +206,9 @@ export default function ProcedureBilling() {
         <Grid container spacing={2}>
           {/* Patient Search */}
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Autocomplete
-              sx={{ flex: 1, minWidth: "310px" }}
+              size="small"
               autoHighlight
               options={patients}
               getOptionLabel={(option) =>
@@ -219,6 +228,7 @@ export default function ProcedureBilling() {
                   setMobile("");
                 }
               }}
+              sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
               renderInput={(params) => (
                 <TextField
                   {...params}
@@ -232,9 +242,9 @@ export default function ProcedureBilling() {
 
           {/* Visit Search */}
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Autocomplete
-              sx={{ flex: 1, minWidth: "310px" }}
+              size="small"
               autoHighlight
               options={visits}
               getOptionLabel={(option) =>
@@ -254,6 +264,7 @@ export default function ProcedureBilling() {
                   setVisitId("");
                 }
               }}
+              sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
               renderInput={(params) => (
                 <TextField
                   {...params}
@@ -267,11 +278,13 @@ export default function ProcedureBilling() {
 
           {/* Mobile */}
 
-          <Grid item xs={12} md={4}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <TextField
+              size="small"
               fullWidth
               label="Mobile Number"
               value={mobile || ""}
+              sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
               InputProps={{
                 readOnly: true,
               }}
@@ -280,9 +293,16 @@ export default function ProcedureBilling() {
         </Grid>
       </Paper>
 
-      <Paper sx={{ p: 3 }}>
-        <Box display="flex" justifyContent="space-between" mb={2}>
-          <Typography variant="h6" fontWeight="bold">
+      <Paper sx={{ p: { xs: 2, md: 3 }, borderRadius: "16px" }}>
+        <Box
+          display="flex"
+          justifyContent="space-between"
+          alignItems="center"
+          flexWrap="wrap"
+          gap={1.5}
+          mb={2}
+        >
+          <Typography variant="h6" fontWeight={700}>
             Procedures
           </Typography>
 
@@ -291,30 +311,18 @@ export default function ProcedureBilling() {
             startIcon={<AddCircleIcon />}
             onClick={addProcedure}
             sx={{
-              minWidth: 170,
-              height: 50,
-
-              borderRadius: "14px",
+              minWidth: 165,
+              height: 42,
+              borderRadius: "10px",
               textTransform: "none",
-
-              fontSize: "0.95rem",
+              fontSize: "0.9rem",
               fontWeight: 700,
-              letterSpacing: "0.3px",
-
               background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
-
-              boxShadow: "0 8px 24px rgba(30,64,175,0.25)",
-
-              transition: "all 0.3s ease",
-
+              boxShadow: "0 6px 18px rgba(30,64,175,0.22)",
+              transition: "all 0.2s ease",
               "&:hover": {
                 background: "linear-gradient(135deg, #1D4ED8, #0891B2)",
-                transform: "translateY(-2px)",
-                boxShadow: "0 12px 28px rgba(30,64,175,0.35)",
-              },
-
-              "&:active": {
-                transform: "scale(0.98)",
+                transform: "translateY(-1px)",
               },
             }}
           >
@@ -323,46 +331,44 @@ export default function ProcedureBilling() {
         </Box>
 
         <Paper
-          elevation={3}
+          elevation={0}
+          variant="outlined"
           sx={{
-            borderRadius: 3,
+            borderRadius: "14px",
             overflow: "hidden",
-            mt: 2,
+            mt: 1,
           }}
         >
           <Box
             sx={{
-              p: 1,
+              px: 2,
+              py: 1.25,
               background: "linear-gradient(90deg,#1E40AF,#3B82F6)",
               color: "#fff",
             }}
           >
-            <Typography variant="h6" fontWeight="bold">
+            <Typography variant="subtitle1" fontWeight={700}>
               Selected Procedures
             </Typography>
           </Box>
 
           <TableContainer>
             <Table size="small">
-              <TableHead
-                sx={{
-                  background: "linear-gradient(90deg,#1E40AF,#3B82F6)",
-                }}
-              >
-                <TableRow
-                  sx={{
-                    backgroundColor: "#f1f5f9",
-                  }}
-                >
-                  <TableCell align="center" sx={{ fontWeight: "bold" }}>
+              <TableHead>
+                <TableRow sx={{ backgroundColor: "#f1f5f9" }}>
+                  <TableCell sx={{ fontWeight: 700, width: "55%" }}>
                     Procedure
                   </TableCell>
 
-                  <TableCell align="center" sx={{ fontWeight: "bold" }}>
+                  <TableCell align="center" sx={{ fontWeight: 700, width: "15%" }}>
+                    Qty
+                  </TableCell>
+
+                  <TableCell align="right" sx={{ fontWeight: 700, width: "18%" }}>
                     Amount
                   </TableCell>
 
-                  <TableCell align="center" sx={{ fontWeight: "bold" }}>
+                  <TableCell align="center" sx={{ fontWeight: 700, width: "12%" }}>
                     Action
                   </TableCell>
                 </TableRow>
@@ -379,12 +385,13 @@ export default function ProcedureBilling() {
                       },
                     }}
                   >
-                    <TableCell width="70%">
+                    <TableCell>
                       <TextField
                         select
                         fullWidth
                         size="small"
                         value={item.procedureId}
+                        sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
                         onChange={(e) =>
                           handleProcedureChange(index, e.target.value)
                         }
@@ -397,12 +404,30 @@ export default function ProcedureBilling() {
                       </TextField>
                     </TableCell>
 
+                    <TableCell align="center">
+                      <TextField
+                        type="number"
+                        size="small"
+                        value={item.quantity ?? 1}
+                        onChange={(e) =>
+                          handleQuantityChange(index, e.target.value)
+                        }
+                        inputProps={{ min: 1, style: { textAlign: "center" } }}
+                        sx={{
+                          width: 84,
+                          "& .MuiOutlinedInput-root": { borderRadius: "10px" },
+                        }}
+                      />
+                    </TableCell>
+
                     <TableCell
-                      align="center"
+                      align="right"
                       sx={{
-                        fontWeight: "bold",
+                        fontWeight: 700,
                         color: "#16a34a",
-                        fontSize: "16px",
+                        fontSize: "15px",
+                        fontVariantNumeric: "tabular-nums",
+                        whiteSpace: "nowrap",
                       }}
                     >
                       ₹{Number(item.amount || 0).toFixed(2)}
@@ -410,10 +435,11 @@ export default function ProcedureBilling() {
 
                     <TableCell align="center">
                       <IconButton
+                        size="small"
                         color="error"
                         onClick={() => removeItem(index)}
                       >
-                        <DeleteIcon />
+                        <DeleteIcon fontSize="small" />
                       </IconButton>
                     </TableCell>
                   </TableRow>
@@ -422,7 +448,7 @@ export default function ProcedureBilling() {
                 {items.length === 0 && (
                   <TableRow>
                     <TableCell
-                      colSpan={3}
+                      colSpan={4}
                       align="center"
                       sx={{
                         py: 4,
@@ -439,45 +465,50 @@ export default function ProcedureBilling() {
           </TableContainer>
         </Paper>
 
-        <Divider sx={{ mb: 3 }} />
-
         <Paper
-          elevation={3}
+          elevation={0}
+          variant="outlined"
           sx={{
-            mt: 3,
-            p: 3,
-            borderRadius: 3,
+            mt: 2.5,
+            p: { xs: 2, md: 2.5 },
+            borderRadius: "14px",
             background: "linear-gradient(135deg,#ffffff,#f8fafc)",
           }}
         >
           <Grid container spacing={2}>
-            <Grid item xs={12} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
+                size="small"
                 fullWidth
                 label="Subtotal"
                 value={`₹ ${Number(subtotal).toFixed(2)}`}
+                sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
                 InputProps={{
                   readOnly: true,
                 }}
               />
             </Grid>
 
-            <Grid item xs={12} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
+                size="small"
                 fullWidth
                 label="Discount"
                 type="number"
                 value={discount}
+                sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
                 onChange={(e) => setDiscount(e.target.value)}
               />
             </Grid>
 
-            <Grid item xs={12} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
+                size="small"
                 select
                 fullWidth
                 label="Payment Mode"
                 value={paymentMode}
+                sx={{ "& .MuiOutlinedInput-root": { borderRadius: "10px" } }}
                 onChange={(e) => setPaymentMode(e.target.value)}
               >
                 <MenuItem value="CASH">Cash</MenuItem>
@@ -487,8 +518,9 @@ export default function ProcedureBilling() {
               </TextField>
             </Grid>
 
-            <Grid item xs={12} md={3}>
+            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <TextField
+                size="small"
                 fullWidth
                 label="Final Amount"
                 value={`₹ ${Number(finalAmount).toFixed(2)}`}
@@ -497,6 +529,7 @@ export default function ProcedureBilling() {
                 }}
                 sx={{
                   "& .MuiOutlinedInput-root": {
+                    borderRadius: "10px",
                     fontWeight: "bold",
                     color: "green",
                   },
@@ -507,9 +540,9 @@ export default function ProcedureBilling() {
 
           <Box
             sx={{
-              mt: 3,
+              mt: 2.5,
               p: 2,
-              borderRadius: 2,
+              borderRadius: "12px",
               backgroundColor: "#f1f5f9",
               display: "flex",
               justifyContent: "space-between",
@@ -519,21 +552,21 @@ export default function ProcedureBilling() {
             }}
           >
             <Box>
-              <Typography variant="body1" color="text.secondary">
-                Total Procedures
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                TOTAL PROCEDURES
               </Typography>
 
-              <Typography variant="h5" fontWeight="bold">
+              <Typography variant="h6" fontWeight={700}>
                 {items.length}
               </Typography>
             </Box>
 
             <Box>
-              <Typography variant="body1" color="text.secondary">
-                Grand Total
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                GRAND TOTAL
               </Typography>
 
-              <Typography variant="h4" fontWeight="bold" color="success.main">
+              <Typography variant="h5" fontWeight={700} color="success.main" sx={{ fontVariantNumeric: "tabular-nums" }}>
                 ₹{Number(finalAmount).toFixed(2)}
               </Typography>
             </Box>
@@ -544,30 +577,18 @@ export default function ProcedureBilling() {
               startIcon={<SaveIcon />}
               onClick={saveBill}
               sx={{
-                minWidth: 220,
-                height: 55,
-
-                borderRadius: "14px",
+                minWidth: 210,
+                height: 46,
+                borderRadius: "10px",
                 textTransform: "none",
-
-                fontSize: "1rem",
+                fontSize: "0.95rem",
                 fontWeight: 700,
-                letterSpacing: "0.3px",
-
                 background: "linear-gradient(135deg, #10B981, #059669)",
-
-                boxShadow: "0 8px 24px rgba(16,185,129,0.25)",
-
-                transition: "all 0.3s ease",
-
+                boxShadow: "0 6px 18px rgba(16,185,129,0.25)",
+                transition: "all 0.2s ease",
                 "&:hover": {
                   background: "linear-gradient(135deg, #059669, #047857)",
-                  transform: "translateY(-2px)",
-                  boxShadow: "0 12px 28px rgba(16,185,129,0.35)",
-                },
-
-                "&:active": {
-                  transform: "scale(0.98)",
+                  transform: "translateY(-1px)",
                 },
               }}
             >
@@ -576,29 +597,6 @@ export default function ProcedureBilling() {
           </Box>
         </Paper>
       </Paper>
-
-      <Snackbar
-        open={notification.open}
-        autoHideDuration={3000}
-        onClose={() =>
-          setNotification({
-            ...notification,
-            open: false,
-          })
-        }
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-      >
-        <Alert
-          severity={notification.severity}
-          variant="filled"
-          sx={{ width: "100%" }}
-        >
-          {notification.message}
-        </Alert>
-      </Snackbar>
     </Box>
   );
 }

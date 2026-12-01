@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   Typography,
   TextField,
@@ -197,7 +199,7 @@ export default function Medicines() {
   const loadMedicines = async () => {
     try {
       const res = await getMedicines();
-      setMedicines(res.data || []);
+      setMedicines(sortNewestFirst(res.data || []));
     } catch (err) {
       console.error("Failed to load medicines:", err);
     }
@@ -206,7 +208,7 @@ export default function Medicines() {
   const loadSuppliers = async () => {
     try {
       const res = await api.get("/api/suppliers");
-      setSuppliers(res.data || []);
+      setSuppliers(sortNewestFirst(res.data || []));
     } catch (err) {
       console.error("Failed to load suppliers:", err);
     }
@@ -231,27 +233,27 @@ export default function Medicines() {
   const handleSubmit = async () => {
     // Validations
     if (!medicineName) {
-      alert("Medicine Name is mandatory.");
+      toast.warning("Medicine Name is mandatory.");
       return;
     }
     if (!genericName) {
-      alert("Generic Name is mandatory.");
+      toast.warning("Generic Name is mandatory.");
       return;
     }
     if (!manufacturer) {
-      alert("Manufacturer is mandatory.");
+      toast.warning("Manufacturer is mandatory.");
       return;
     }
     if (!category) {
-      alert("Category is mandatory.");
+      toast.warning("Category is mandatory.");
       return;
     }
     if (!dosageType) {
-      alert("Dosage Type is mandatory.");
+      toast.warning("Dosage Type is mandatory.");
       return;
     }
     if (!unit) {
-      alert("Unit is mandatory.");
+      toast.warning("Unit is mandatory.");
       return;
     }
     // if (!batchNo) {
@@ -272,7 +274,7 @@ export default function Medicines() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     if (expDate <= today) {
-      alert("Expiry Date must be in the future.");
+      toast.warning("Expiry Date must be in the future.");
       return;
     }
 
@@ -308,7 +310,7 @@ export default function Medicines() {
         m.batchNo?.toUpperCase() === batchNo.toUpperCase(),
     );
     if (duplicate) {
-      alert(
+      toast.warning(
         `Batch Number "${batchNo}" already exists for Medicine "${medicineName}".`,
       );
       return;
@@ -351,17 +353,17 @@ export default function Medicines() {
     try {
       if (editId) {
         await updateMedicine(editId, payload);
-        alert("Medicine updated successfully!");
+        toast.success("Medicine updated successfully!");
       } else {
         await createMedicine(payload);
-        alert("New medicine added successfully!");
+        toast.success("New medicine added successfully!");
       }
       resetForm();
       loadMedicines();
       setTabIndex(0); // Redirect to inventory table tab (Tab 0) after saving
     } catch (err) {
       console.error(err);
-      alert("Failed to save medicine data.");
+      toast.error("Failed to save medicine data.");
     }
   };
 
@@ -518,11 +520,11 @@ export default function Medicines() {
             successCount++;
           }
         }
-        alert(`Successfully imported ${successCount} medicines!`);
+        toast.success(`Successfully imported ${successCount} medicines!`);
         loadMedicines();
       } catch (err) {
         console.error(err);
-        alert("Failed to parse or import Excel file.");
+        toast.error("Failed to parse or import Excel file.");
       }
     };
     reader.readAsBinaryString(file);

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import { useLocation } from "react-router-dom";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   Typography,
   TextField,
@@ -26,6 +28,7 @@ import {
   DialogContent,
   DialogActions,
   Collapse,
+  CircularProgress,
 } from "@mui/material";
 import Grid from "@mui/material/Grid";
 
@@ -60,6 +63,7 @@ import QrCodeIcon from "@mui/icons-material/QrCode";
 import TablePagination from "@mui/material/TablePagination";
 
 import { formatDateTime } from "../utils/dateFormatter";
+import FilterBar from "../components/FilterBar";
 
 import {
   getAppointments,
@@ -75,9 +79,6 @@ import { getDoctors } from "../api/doctorApi";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
-import Snackbar from "@mui/material/Snackbar";
-import Alert from "@mui/material/Alert";
-
 import Permission from "../components/Permission";
 
 export default function Appointments() {
@@ -87,6 +88,10 @@ export default function Appointments() {
   const [doctors, setDoctors] = useState([]);
 
   const [showSummary, setShowSummary] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    crypto.randomUUID(),
+  );
 
   // Form State
   const [doctorName, setDoctorName] = useState("");
@@ -113,21 +118,10 @@ export default function Appointments() {
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const [search, setSearch] = useState("");
   const [doctorFilter, setDoctorFilter] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [configs, setConfigs] = useState([]);
-
-  const [notification, setNotification] = useState({
-    open: false,
-    message: "",
-    severity: "success",
-  });
-
-  const showNotification = (message, severity = "success") => {
-    setNotification({
-      open: true,
-      message,
-      severity,
-    });
-  };
 
   useEffect(() => {
     loadAppointments();
@@ -219,7 +213,7 @@ export default function Appointments() {
       generateAppointmentReceipt(res.data);
     } catch (err) {
       console.error(err);
-      showNotification("Failed to load receipt", "error");
+      toast.error("Failed to load receipt");
     }
   };
 
@@ -237,7 +231,7 @@ export default function Appointments() {
   const loadPatients = async () => {
     try {
       const res = await getPatients();
-      setPatients(res.data.data);
+      setPatients(sortNewestFirst(res.data.data));
     } catch (err) {
       console.error(err);
     }
@@ -247,7 +241,7 @@ export default function Appointments() {
   const loadDoctors = async () => {
     try {
       const res = await getDoctors();
-      setDoctors(res.data);
+      setDoctors(sortNewestFirst(res.data));
     } catch (err) {
       console.error(err);
     }
@@ -263,19 +257,20 @@ export default function Appointments() {
 
   // ================= SUBMIT =================
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+
     if (!selectedPatientId || !doctorName || !date || !status) {
-      showNotification("Please fill all fields", "warning");
+      toast.warning("Please fill all fields");
 
       return;
     }
 
     if (paymentMode === "SPLIT" && Math.abs(splitPaymentTotal - total) > 0.01) {
-      showNotification(
-        "Split payment total must equal the appointment fee.",
-        "warning",
-      );
+      toast.warning("Split payment total must equal the appointment fee.");
       return;
     }
+
+    setIsSubmitting(true);
 
     const payload = {
       doctorName,
@@ -287,6 +282,7 @@ export default function Appointments() {
       registrationFee,
       consultationFee,
       totalAmount: total,
+      idempotencyKey,
       cashAmount:
         paymentMode === "SPLIT" ? Number(splitPayment.cashAmount || 0) : 0,
       upiAmount:
@@ -298,18 +294,21 @@ export default function Appointments() {
     try {
       if (editId) {
         await updateAppointment(editId, payload);
-        showNotification("Appointment updated successfully!", "success");
+        toast.success("Appointment updated successfully!");
       } else {
         const response = await createAppointment(payload);
-        generateAppointmentReceipt(response.data);
-        showNotification("Appointment booked successfully!", "success");
+        //   generateAppointmentReceipt(response.data);
+        toast.success("Appointment booked successfully!");
       }
 
       resetForm();
+      setIdempotencyKey(crypto.randomUUID());
       loadAppointments();
     } catch (err) {
       console.error(err);
-      alert("Error: " + JSON.stringify(err.response?.data));
+      toast.error("Error: " + JSON.stringify(err.response?.data));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -353,7 +352,7 @@ export default function Appointments() {
       generateAppointmentToken(res.data);
     } catch (err) {
       console.error(err);
-      showNotification("Failed to generate token", "error");
+      toast.error("Failed to generate token");
     }
   };
 
@@ -400,7 +399,29 @@ export default function Appointments() {
 
     const matchesDoctor = !doctorFilter || app.doctorName === doctorFilter;
 
-    return matchesSearch && matchesDoctor;
+    const appTime = app.appointmentDate
+      ? new Date(app.appointmentDate).getTime()
+      : null;
+    const matchesFrom =
+      !fromDate ||
+      (appTime !== null &&
+        appTime >= new Date(`${fromDate}T00:00:00`).getTime());
+    const matchesTo =
+      !toDate ||
+      (appTime !== null &&
+        appTime <= new Date(`${toDate}T23:59:59`).getTime());
+
+    const matchesStatus =
+      statusFilter === "ALL" ||
+      (app.status || "").toUpperCase() === statusFilter;
+
+    return (
+      matchesSearch &&
+      matchesDoctor &&
+      matchesFrom &&
+      matchesTo &&
+      matchesStatus
+    );
   });
 
   // Custom Soft Badge Styles
@@ -721,96 +742,97 @@ export default function Appointments() {
 
       {/* Small Payment Summary Tiles at the top */}
       <Permission permission="APPOINTMENT_VIEW">
-      <Collapse in={showSummary}>
-        <Box sx={{ display: "flex", gap: 2, mb: 3, flexWrap: "wrap" }}>
-          {/* Card 1 */}
-          <Paper
-            elevation={0}
-            sx={{
-              p: 1.5,
-              flex: 1,
-              minWidth: "150px",
-              background: "linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%)",
-              color: "#fff",
-              borderRadius: "12px",
-            }}
-          >
-            <Typography
-              variant="caption"
-              sx={{ opacity: 0.8, fontWeight: 700, display: "block" }}
+        <Collapse in={showSummary}>
+          <Box sx={{ display: "flex", gap: 2, mb: 3, flexWrap: "wrap" }}>
+            {/* Card 1 */}
+            <Paper
+              elevation={0}
+              sx={{
+                p: 1.5,
+                flex: 1,
+                minWidth: "150px",
+                background: "linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%)",
+                color: "#fff",
+                borderRadius: "12px",
+              }}
             >
-              TODAY'S OPD BILL TOTAL
-            </Typography>
+              <Typography
+                variant="caption"
+                sx={{ opacity: 0.8, fontWeight: 700, display: "block" }}
+              >
+                TODAY'S OPD BILL TOTAL
+              </Typography>
 
-            <Typography variant="h6" fontWeight={800}>
-              ₹{todayTotal.toFixed(2)}
-            </Typography>
-          </Paper>
+              <Typography variant="h6" fontWeight={800}>
+                ₹{todayTotal.toFixed(2)}
+              </Typography>
+            </Paper>
 
-          {/* Card 2 */}
-          <Paper
-            elevation={0}
-            sx={{
-              p: 1.5,
-              flex: 1,
-              minWidth: "150px",
-              background: "linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)",
-              color: "#fff",
-              borderRadius: "12px",
-            }}
-          >
-            <Typography
-              variant="caption"
-              sx={{ opacity: 0.8, fontWeight: 700, display: "block" }}
+            {/* Card 2 */}
+            <Paper
+              elevation={0}
+              sx={{
+                p: 1.5,
+                flex: 1,
+                minWidth: "150px",
+                background: "linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)",
+                color: "#fff",
+                borderRadius: "12px",
+              }}
             >
-              TODAY'S CASH TOTAL
-            </Typography>
+              <Typography
+                variant="caption"
+                sx={{ opacity: 0.8, fontWeight: 700, display: "block" }}
+              >
+                TODAY'S CASH TOTAL
+              </Typography>
 
-            <Typography variant="h6" fontWeight={800}>
-              ₹{todayCash.toFixed(2)}
-            </Typography>
-          </Paper>
+              <Typography variant="h6" fontWeight={800}>
+                ₹{todayCash.toFixed(2)}
+              </Typography>
+            </Paper>
 
-          {/* Card 3 */}
-          <Paper
-            elevation={0}
-            sx={{
-              p: 1.5,
-              flex: 1,
-              minWidth: "150px",
-              background: "linear-gradient(135deg, #b45309 0%, #f59e0b 100%)",
-              color: "#fff",
-              borderRadius: "12px",
-            }}
-          >
-            <Typography
-              variant="caption"
-              sx={{ opacity: 0.8, fontWeight: 700, display: "block" }}
+            {/* Card 3 */}
+            <Paper
+              elevation={0}
+              sx={{
+                p: 1.5,
+                flex: 1,
+                minWidth: "150px",
+                background: "linear-gradient(135deg, #b45309 0%, #f59e0b 100%)",
+                color: "#fff",
+                borderRadius: "12px",
+              }}
             >
-              TODAY'S UPI TOTAL
-            </Typography>
+              <Typography
+                variant="caption"
+                sx={{ opacity: 0.8, fontWeight: 700, display: "block" }}
+              >
+                TODAY'S UPI TOTAL
+              </Typography>
 
-            <Typography variant="h6" fontWeight={800}>
-              ₹{todayUpi.toFixed(2)}
-            </Typography>
-          </Paper>
-        </Box>
-      </Collapse>
-</Permission>
+              <Typography variant="h6" fontWeight={800}>
+                ₹{todayUpi.toFixed(2)}
+              </Typography>
+            </Paper>
+          </Box>
+        </Collapse>
+      </Permission>
       {/* ================= FORM ================= */}
 
       <Paper
         elevation={0}
         sx={{
           p: { xs: 2, md: 3 },
-          borderRadius: 2,
+          borderRadius: "16px",
           border: "1px solid #dbe4ee",
           background: "#fff",
           boxShadow: "0 8px 24px rgba(15,23,42,0.05)",
+          "& .MuiOutlinedInput-root": { borderRadius: "10px" },
         }}
       >
         <Grid container spacing={2} alignItems="center">
-          <Grid size={{ xs: 12, md: 4 }}>
+          <Grid size={{ xs: 12, md: 3 }}>
             <FormControl fullWidth size="small">
               <InputLabel>Select Doctor</InputLabel>
               <Select
@@ -858,7 +880,7 @@ export default function Appointments() {
             </FormControl>
           </Grid>
 
-          <Grid size={{ xs: 12, sm: 6, md: 2 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <FormControl fullWidth size="small">
               <InputLabel>Visit Type</InputLabel>
               <Select
@@ -1324,7 +1346,16 @@ export default function Appointments() {
             <Button
               variant="contained"
               onClick={handleSubmit}
-              startIcon={editId ? <EditIcon /> : <AddCircleIcon />}
+              disabled={isSubmitting}
+              startIcon={
+                isSubmitting ? (
+                  <CircularProgress size={20} color="inherit" />
+                ) : editId ? (
+                  <EditIcon />
+                ) : (
+                  <AddCircleIcon />
+                )
+              }
               sx={{
                 height: 52,
                 minWidth: 180,
@@ -1360,7 +1391,11 @@ export default function Appointments() {
                 },
               }}
             >
-              {editId ? "Update Appointment" : "Book Appointment"}
+              {isSubmitting
+                ? "Saving..."
+                : editId
+                  ? "Update Appointment"
+                  : "Book Appointment"}
             </Button>
             {editId && (
               <Button
@@ -1478,52 +1513,69 @@ export default function Appointments() {
             </ToggleButton>
           </ToggleButtonGroup>
         </Box>
-        <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
-          {viewMode === "list" && (
-            <TextField
-              sx={{
-                "& .MuiOutlinedInput-root": {
-                  borderRadius: 3,
-
-                  backgroundColor: "#fff",
-
-                  "&:hover fieldset": {
-                    borderColor: "#3B82F6",
-                  },
-
-                  "&.Mui-focused fieldset": {
-                    borderColor: "#1E40AF",
-                  },
-                },
-              }}
-              size="small"
-              placeholder="Search by Patient Name or PRN Number..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              InputProps={{
-                startAdornment: <SearchIcon sx={{ mr: 1 }} />,
-              }}
-            />
-          )}
-          <FormControl size="small" sx={{ minWidth: 180 }}>
-            <InputLabel>Filter Doctor</InputLabel>
-
-            <Select
-              value={doctorFilter}
-              label="Filter Doctor"
-              onChange={(e) => setDoctorFilter(e.target.value)}
-              sx={{ backgroundColor: "#fff", borderRadius: 3 }}
-            >
-              <MenuItem value="">All Doctors</MenuItem>
-
-              {doctors.map((doc) => (
-                <MenuItem key={doc.id} value={doc.name}>
-                  {doc.name}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </Box>
+        <FilterBar
+          fromDate={fromDate}
+          onFromDateChange={(val) => {
+            setFromDate(val);
+            setPage(0);
+          }}
+          toDate={toDate}
+          onToDateChange={(val) => {
+            setToDate(val);
+            setPage(0);
+          }}
+          selects={[
+            {
+              label: "DOCTOR",
+              value: doctorFilter,
+              onChange: (val) => {
+                setDoctorFilter(val);
+                setPage(0);
+              },
+              minWidth: 200,
+              options: [
+                { value: "", label: "All Doctors" },
+                ...doctors.map((doc) => ({ value: doc.name, label: doc.name })),
+              ],
+            },
+            {
+              label: "STATUS",
+              value: statusFilter,
+              onChange: (val) => {
+                setStatusFilter(val);
+                setPage(0);
+              },
+              minWidth: 185,
+              options: [
+                { value: "ALL", label: "All Status" },
+                { value: "BOOKED", label: "BOOKED" },
+                { value: "PENDING", label: "PENDING" },
+                { value: "COMPLETED", label: "COMPLETED" },
+                { value: "CANCELLED", label: "CANCELLED" },
+              ],
+            },
+          ]}
+          searchValue={viewMode === "list" ? search : undefined}
+          onSearchChange={
+            viewMode === "list"
+              ? (val) => {
+                  setSearch(val);
+                  setPage(0);
+                }
+              : undefined
+          }
+          searchPlaceholder="Search by Patient Name or PRN..."
+          onReset={() => {
+            setSearch("");
+            setDoctorFilter("");
+            setFromDate("");
+            setToDate("");
+            setStatusFilter("ALL");
+            setPage(0);
+            loadAppointments();
+          }}
+          onSearch={() => setPage(0)}
+        />
       </Box>
 
       {/* ================= VIEW RENDERING ================= */}
@@ -2104,29 +2156,6 @@ export default function Appointments() {
           </Button>
         </DialogActions>
       </Dialog>
-
-      <Snackbar
-        open={notification.open}
-        autoHideDuration={3000}
-        onClose={() =>
-          setNotification({
-            ...notification,
-            open: false,
-          })
-        }
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-      >
-        <Alert
-          severity={notification.severity}
-          variant="filled"
-          sx={{ width: "100%" }}
-        >
-          {notification.message}
-        </Alert>
-      </Snackbar>
     </Box>
   );
 }

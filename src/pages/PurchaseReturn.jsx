@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../services/api";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import {
   Box,
   Paper,
@@ -56,7 +58,7 @@ export default function PurchaseReturn() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedReturn, setSelectedReturn] = useState(null);
   const [selectedReturnItems, setSelectedReturnItems] = useState([]);
-  
+
   // Edit State
   const [editReturnId, setEditReturnId] = useState(null);
 
@@ -72,7 +74,7 @@ export default function PurchaseReturn() {
   const loadSuppliers = async () => {
     try {
       const res = await api.get(`${API}/suppliers`);
-      setSuppliers(res.data);
+      setSuppliers(sortNewestFirst(res.data));
     } catch (err) {
       console.error(err);
     }
@@ -90,7 +92,7 @@ export default function PurchaseReturn() {
   const loadMedicines = async () => {
     try {
       const res = await api.get(`${API}/medicines`);
-      setMedicines(res.data || []);
+      setMedicines(sortNewestFirst(res.data || []));
     } catch (err) {
       console.error(err);
     }
@@ -99,7 +101,13 @@ export default function PurchaseReturn() {
   const loadReturns = async () => {
     try {
       const res = await api.get(`${API}/purchase-returns`);
-      setReturnsList(res.data || []);
+      setReturnsList(
+        sortNewestFirst(res.data || [], [
+          "returnDate",
+          "createdDate",
+          "createdAt",
+        ]),
+      );
     } catch (err) {
       console.error("Failed to load purchase returns:", err);
     }
@@ -157,7 +165,9 @@ export default function PurchaseReturn() {
       updated[index].medicineName = medicine.medicineName || "";
       updated[index].batchNo = medicine.batchNo || "";
       updated[index].purchaseRate = Number(medicine.purchasePrice || 0);
-      updated[index].amount = Number(updated[index].returnQty || 0) * Number(medicine.purchasePrice || 0);
+      updated[index].amount =
+        Number(updated[index].returnQty || 0) *
+        Number(medicine.purchasePrice || 0);
     } else {
       updated[index].medicineId = "";
       updated[index].medicineName = "";
@@ -182,18 +192,24 @@ export default function PurchaseReturn() {
     }
 
     const matchedSupplier = suppliers.find(
-      (s) => s.supplierName?.trim().toUpperCase() === selectedGrn.supplierName?.trim().toUpperCase()
+      (s) =>
+        s.supplierName?.trim().toUpperCase() ===
+        selectedGrn.supplierName?.trim().toUpperCase(),
     );
 
     setFormData((prev) => ({
       ...prev,
       grnNumber: grnNo,
-      supplierId: matchedSupplier ? matchedSupplier.id : (selectedGrn.supplierId || ""),
+      supplierId: matchedSupplier
+        ? matchedSupplier.id
+        : selectedGrn.supplierId || "",
       supplierName: selectedGrn.supplierName || "",
     }));
 
     try {
-      const res = await api.get(`${API}/pharmacy-purchase/${selectedGrn.id}/items`);
+      const res = await api.get(
+        `${API}/pharmacy-purchase/${selectedGrn.id}/items`,
+      );
       const purchaseItems = res.data || [];
       const returnItems = purchaseItems.map((it) => ({
         medicineId: it.medicineId || "",
@@ -218,7 +234,7 @@ export default function PurchaseReturn() {
       setDetailOpen(true);
     } catch (err) {
       console.error("Failed to load return items:", err);
-      alert("Failed to load return details");
+      toast.error("Failed to load return details");
     }
   };
 
@@ -235,13 +251,15 @@ export default function PurchaseReturn() {
       }));
 
       const matchedSupplier = suppliers.find(
-        (s) => s.supplierName?.trim().toUpperCase() === ret.supplierName?.trim().toUpperCase()
+        (s) =>
+          s.supplierName?.trim().toUpperCase() ===
+          ret.supplierName?.trim().toUpperCase(),
       );
 
       setFormData({
         returnNumber: ret.returnNumber || "",
         returnDate: ret.returnDate || new Date().toISOString().split("T")[0],
-        supplierId: matchedSupplier ? matchedSupplier.id : (ret.supplierId || ""),
+        supplierId: matchedSupplier ? matchedSupplier.id : ret.supplierId || "",
         supplierName: ret.supplierName || "",
         grnNumber: ret.grnNumber || "",
         remarks: ret.remarks || "",
@@ -252,21 +270,23 @@ export default function PurchaseReturn() {
       setTab(0);
     } catch (err) {
       console.error("Failed to load return details for editing:", err);
-      alert("Failed to edit return");
+      toast.error("Failed to edit return");
     }
   };
 
   const handleDeleteReturn = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this purchase return?")) {
+    if (
+      !window.confirm("Are you sure you want to delete this purchase return?")
+    ) {
       return;
     }
     try {
       await api.delete(`${API}/purchase-returns/${id}`);
-      alert("Purchase Return Deleted Successfully");
+      toast.success("Purchase Return Deleted Successfully");
       loadReturns();
     } catch (err) {
       console.error("Failed to delete purchase return:", err);
-      alert("Delete Failed");
+      toast.error("Delete Failed");
     }
   };
 
@@ -274,11 +294,11 @@ export default function PurchaseReturn() {
     const excelData = filteredReturns.map((r, index) => ({
       "SI No": index + 1,
       "Return No": r.returnNumber || "",
-      "Date": r.returnDate || "",
-      "Supplier": r.supplierName || "",
+      Date: r.returnDate || "",
+      Supplier: r.supplierName || "",
       "GRN Number": r.grnNumber || "",
       "Total Amount": r.totalAmount || 0,
-      "Remarks": r.remarks || "",
+      Remarks: r.remarks || "",
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(excelData);
@@ -294,7 +314,7 @@ export default function PurchaseReturn() {
       "Batch No": item.batchNo || "",
       "Return Qty": item.returnQty || 0,
       "Purchase Rate": item.purchaseRate || 0,
-      "Amount": item.amount || 0,
+      Amount: item.amount || 0,
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(excelData);
@@ -316,14 +336,14 @@ export default function PurchaseReturn() {
           totalAmount,
           items,
         });
-        alert("Purchase Return Updated Successfully");
+        toast.success("Purchase Return Updated Successfully");
       } else {
         await api.post(`${API}/purchase-returns`, {
           ...formData,
           totalAmount,
           items,
         });
-        alert("Purchase Return Saved Successfully");
+        toast.success("Purchase Return Saved Successfully");
       }
 
       loadReturns();
@@ -331,7 +351,7 @@ export default function PurchaseReturn() {
       setTab(1); // Switch to list tab to see the saved entry
     } catch (err) {
       console.error(err);
-      alert("Save Failed");
+      toast.error("Save Failed");
     }
   };
 
@@ -366,28 +386,58 @@ export default function PurchaseReturn() {
   });
 
   return (
-    <Box p={3}>
-      <Paper sx={{ p: 3, mb: 3, borderRadius: 4 }}>
-        <Typography variant="h5" fontWeight={700}>
-          Purchase Return
-        </Typography>
-      </Paper>
-
+    <Box sx={{ p: { xs: 1.5, sm: 2.5 } }}>
       {/* Tabs Menu */}
-      <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}>
-        <Tabs value={tab} onChange={(e, val) => setTab(val)}>
-          <Tab label="Purchase Return Form" sx={{ textTransform: "none", fontWeight: 700 }} />
-          <Tab label="Return List" sx={{ textTransform: "none", fontWeight: 700 }} />
+      <Paper
+        elevation={0}
+        sx={{
+          px: 1.5,
+          pt: 0.5,
+          mb: 2.5,
+          borderRadius: "14px",
+          bgcolor: "background.paper",
+          border: "1px solid",
+          borderColor: "divider",
+          display: "inline-flex",
+          maxWidth: "100%",
+        }}
+      >
+        <Tabs
+          value={tab}
+          onChange={(e, val) => setTab(val)}
+          sx={{
+            minHeight: 44,
+            "& .MuiTab-root": {
+              textTransform: "none",
+              fontWeight: 700,
+              minHeight: 44,
+            },
+          }}
+        >
+          <Tab label="Purchase Return Form" />
+          <Tab label="Return List" />
         </Tabs>
-      </Box>
+      </Paper>
 
       {tab === 0 && (
         <>
-          <Paper sx={{ p: 3, borderRadius: 4, mb: 3 }}>
+          <Paper
+            elevation={0}
+            sx={{
+              p: { xs: 2, sm: 3 },
+              borderRadius: "16px",
+              mb: 3,
+              border: "1px solid",
+              borderColor: "divider",
+              bgcolor: "background.paper",
+              "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+            }}
+          >
             <Grid container spacing={2}>
-              <Grid size={{ xs: 12, md: 3 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Return No"
                   value={formData.returnNumber}
                   onChange={(e) =>
@@ -399,13 +449,16 @@ export default function PurchaseReturn() {
                 />
               </Grid>
 
-              <Grid size={{ xs: 12, md: 3 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   type="date"
                   label="Return Date"
-                  InputLabelProps={{
-                    shrink: true,
+                  slotProps={{
+                    inputLabel: {
+                      shrink: true,
+                    },
                   }}
                   value={formData.returnDate}
                   onChange={(e) =>
@@ -417,10 +470,11 @@ export default function PurchaseReturn() {
                 />
               </Grid>
 
-              <Grid size={{ xs: 12, md: 3 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField
                   select
                   fullWidth
+                  size="small"
                   label="Supplier"
                   value={formData.supplierId}
                   onChange={(e) => {
@@ -443,10 +497,11 @@ export default function PurchaseReturn() {
                 </TextField>
               </Grid>
 
-              <Grid size={{ xs: 12, md: 3 }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <TextField
                   select
                   fullWidth
+                  size="small"
                   label="GRN Number"
                   value={formData.grnNumber}
                   onChange={(e) => handleGrnChange(e.target.value)}
@@ -462,6 +517,7 @@ export default function PurchaseReturn() {
               <Grid size={{ xs: 12 }}>
                 <TextField
                   fullWidth
+                  size="small"
                   multiline
                   rows={2}
                   label="Remarks"
@@ -477,11 +533,23 @@ export default function PurchaseReturn() {
             </Grid>
           </Paper>
 
-          <Paper sx={{ p: 3, borderRadius: 4, mb: 3 }}>
+          <Paper
+            elevation={0}
+            sx={{
+              p: { xs: 2, sm: 3 },
+              borderRadius: "16px",
+              mb: 3,
+              border: "1px solid",
+              borderColor: "divider",
+              bgcolor: "background.paper",
+              "& .MuiOutlinedInput-root": { borderRadius: "10px" },
+            }}
+          >
             <Box
               sx={{
                 display: "flex",
                 justifyContent: "space-between",
+                alignItems: "center",
                 mb: 2,
               }}
             >
@@ -489,11 +557,24 @@ export default function PurchaseReturn() {
                 Return Items
               </Typography>
 
-              <Button startIcon={<AddCircleIcon />} onClick={addRow}>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<AddCircleIcon />}
+                onClick={addRow}
+                sx={{ borderRadius: "10px", textTransform: "none", fontWeight: 700 }}
+              >
                 Add Item
               </Button>
             </Box>
-            <TableContainer>
+            <TableContainer
+              sx={{
+                borderRadius: "14px",
+                overflow: "hidden",
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
               <Table>
                 <TableHead>
                   <TableRow
@@ -501,12 +582,22 @@ export default function PurchaseReturn() {
                       background: "linear-gradient(90deg,#1E40AF,#2563EB)",
                     }}
                   >
-                    {["SI No", "Medicine", "Batch No", "Return Qty", "Purchase Rate", "Amount", "Action"].map((h) => (
+                    {[
+                      "SI No",
+                      "Medicine",
+                      "Batch No",
+                      "Return Qty",
+                      "Purchase Rate",
+                      "Amount",
+                      "Action",
+                    ].map((h) => (
                       <TableCell
                         key={h}
                         sx={{
                           color: "#fff",
                           fontWeight: 700,
+                          whiteSpace: "nowrap",
+                          borderBottom: "none",
                         }}
                       >
                         {h}
@@ -527,18 +618,25 @@ export default function PurchaseReturn() {
                             const code = option.itemCode
                               ? `[${option.itemCode}] `
                               : "";
-                            const batch = option.batchNo ? ` (Batch: ${option.batchNo})` : "";
+                            const batch = option.batchNo
+                              ? ` (Batch: ${option.batchNo})`
+                              : "";
                             return `${code}${getMedicineLabel(option) || option.medicineName || ""}${batch}`;
                           }}
                           value={
                             medicines.find(
-                              (m) => String(m.id) === String(item.medicineId)
+                              (m) => String(m.id) === String(item.medicineId),
                             ) ||
                             (item.medicineName
-                              ? { medicineName: item.medicineName, batchNo: item.batchNo }
+                              ? {
+                                  medicineName: item.medicineName,
+                                  batchNo: item.batchNo,
+                                }
                               : null)
                           }
-                          onChange={(event, value) => selectMedicine(index, value)}
+                          onChange={(event, value) =>
+                            selectMedicine(index, value)
+                          }
                           renderInput={(params) => (
                             <TextField
                               {...params}
@@ -579,7 +677,11 @@ export default function PurchaseReturn() {
                           type="number"
                           value={item.purchaseRate}
                           onChange={(e) =>
-                            handleItemChange(index, "purchaseRate", e.target.value)
+                            handleItemChange(
+                              index,
+                              "purchaseRate",
+                              e.target.value,
+                            )
                           }
                         />
                       </TableCell>
@@ -596,7 +698,10 @@ export default function PurchaseReturn() {
                       </TableCell>
 
                       <TableCell>
-                        <IconButton color="error" onClick={() => removeRow(index)}>
+                        <IconButton
+                          color="error"
+                          onClick={() => removeRow(index)}
+                        >
                           <DeleteIcon />
                         </IconButton>
                       </TableCell>
@@ -723,35 +828,89 @@ export default function PurchaseReturn() {
       )}
 
       {tab === 1 && (
-        <Paper sx={{ p: 3, borderRadius: 4 }}>
-          <Box display="flex" justifyContent="space-between" alignItems="center" mb={3} gap={2} flexWrap="wrap">
+        <Paper
+          elevation={0}
+          sx={{
+            p: { xs: 2, sm: 3 },
+            borderRadius: "16px",
+            border: "1px solid",
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          }}
+        >
+          <Box
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
+            mb={3}
+            gap={2}
+            flexWrap="wrap"
+          >
             <TextField
               size="small"
               placeholder="Search return number, supplier, GRN..."
               value={returnsSearch}
               onChange={(e) => setReturnsSearch(e.target.value)}
-              InputProps={{
-                startAdornment: <SearchIcon sx={{ mr: 1, color: "text.secondary" }} />,
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <SearchIcon sx={{ mr: 1, color: "text.secondary" }} />
+                  ),
+                },
               }}
-              sx={{ width: 320 }}
+              sx={{
+                width: { xs: "100%", sm: 320 },
+                "& .MuiOutlinedInput-root": { borderRadius: "12px" },
+              }}
             />
             <Button
               variant="contained"
               color="success"
               startIcon={<FileDownloadIcon />}
               onClick={exportReturnsToExcel}
-              sx={{ textTransform: "none", fontWeight: 700 }}
+              sx={{
+                textTransform: "none",
+                fontWeight: 700,
+                borderRadius: "12px",
+                px: 2.5,
+              }}
             >
               Export Excel
             </Button>
           </Box>
 
-          <TableContainer>
+          <TableContainer
+            sx={{
+              borderRadius: "14px",
+              overflow: "hidden",
+              border: "1px solid",
+              borderColor: "divider",
+            }}
+          >
             <Table size="small">
               <TableHead>
-                <TableRow sx={{ background: "linear-gradient(90deg,#1E40AF,#2563EB)" }}>
-                  {["SI No", "Return No", "Date", "Supplier", "GRN Number", "Total Amount", "Remarks", "Actions"].map((h) => (
-                    <TableCell key={h} sx={{ color: "#fff", fontWeight: 700 }}>
+                <TableRow
+                  sx={{ background: "linear-gradient(90deg,#1E40AF,#2563EB)" }}
+                >
+                  {[
+                    "SI No",
+                    "Return No",
+                    "Date",
+                    "Supplier",
+                    "GRN Number",
+                    "Total Amount",
+                    "Remarks",
+                    "Actions",
+                  ].map((h) => (
+                    <TableCell
+                      key={h}
+                      sx={{
+                        color: "#fff",
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                        borderBottom: "none",
+                      }}
+                    >
                       {h}
                     </TableCell>
                   ))}
@@ -759,31 +918,49 @@ export default function PurchaseReturn() {
               </TableHead>
               <TableBody>
                 {filteredReturns
-                  .slice(returnsPage * returnsRowsPerPage, returnsPage * returnsRowsPerPage + returnsRowsPerPage)
+                  .slice(
+                    returnsPage * returnsRowsPerPage,
+                    returnsPage * returnsRowsPerPage + returnsRowsPerPage,
+                  )
                   .map((row, index) => (
                     <TableRow key={row.id} hover>
-                      <TableCell>{returnsPage * returnsRowsPerPage + index + 1}</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>{row.returnNumber}</TableCell>
+                      <TableCell>
+                        {returnsPage * returnsRowsPerPage + index + 1}
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>
+                        {row.returnNumber}
+                      </TableCell>
                       <TableCell>{row.returnDate}</TableCell>
                       <TableCell>{row.supplierName}</TableCell>
                       <TableCell>{row.grnNumber}</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>₹{Number(row.totalAmount || 0).toFixed(2)}</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>
+                        ₹{Number(row.totalAmount || 0).toFixed(2)}
+                      </TableCell>
                       <TableCell>{row.remarks || "-"}</TableCell>
                       <TableCell>
                         <Tooltip title="View Items">
-                          <IconButton color="primary" onClick={() => viewReturnDetails(row)}>
+                          <IconButton
+                            color="primary"
+                            onClick={() => viewReturnDetails(row)}
+                          >
                             <VisibilityIcon />
                           </IconButton>
                         </Tooltip>
-                        
+
                         <Tooltip title="Edit Return">
-                          <IconButton color="warning" onClick={() => handleEditReturn(row)}>
+                          <IconButton
+                            color="warning"
+                            onClick={() => handleEditReturn(row)}
+                          >
                             <EditIcon />
                           </IconButton>
                         </Tooltip>
-                        
+
                         <Tooltip title="Delete Return">
-                          <IconButton color="error" onClick={() => handleDeleteReturn(row.id)}>
+                          <IconButton
+                            color="error"
+                            onClick={() => handleDeleteReturn(row.id)}
+                          >
                             <DeleteIcon />
                           </IconButton>
                         </Tooltip>
@@ -815,8 +992,19 @@ export default function PurchaseReturn() {
       )}
 
       {/* Detail Dialog */}
-      <Dialog open={detailOpen} onClose={() => setDetailOpen(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <Dialog
+        open={detailOpen}
+        onClose={() => setDetailOpen(false)}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
           <Typography variant="h6" fontWeight={700}>
             Return Details - {selectedReturn?.returnNumber}
           </Typography>
@@ -826,7 +1014,9 @@ export default function PurchaseReturn() {
               color="success"
               size="small"
               startIcon={<FileDownloadIcon />}
-              onClick={() => exportReturnItemsToExcel(selectedReturn, selectedReturnItems)}
+              onClick={() =>
+                exportReturnItemsToExcel(selectedReturn, selectedReturnItems)
+              }
               sx={{ textTransform: "none", fontWeight: 700 }}
             >
               Export Items
@@ -835,28 +1025,81 @@ export default function PurchaseReturn() {
         </DialogTitle>
         <DialogContent dividers sx={{ p: 3 }}>
           {selectedReturn && (
-            <Box mb={3} sx={{ bgcolor: "#F8FAFC", p: 2, borderRadius: 2, border: "1px solid #E2E8F0" }}>
+            <Box
+              mb={3}
+              sx={{
+                bgcolor: "action.hover",
+                p: 2,
+                borderRadius: "14px",
+                border: "1px solid",
+                borderColor: "divider",
+              }}
+            >
               <Grid container spacing={2}>
-                <Grid item xs={12} sm={6} md={3}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={600}>SUPPLIER</Typography>
-                  <Typography variant="body1" fontWeight={700} color="#0F172A">{selectedReturn.supplierName}</Typography>
+                <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={600}
+                  >
+                    SUPPLIER
+                  </Typography>
+                  <Typography variant="body1" fontWeight={700}>
+                    {selectedReturn.supplierName}
+                  </Typography>
                 </Grid>
-                <Grid item xs={12} sm={6} md={3}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={600}>GRN NUMBER</Typography>
-                  <Typography variant="body1" fontWeight={700} color="#0F172A">{selectedReturn.grnNumber}</Typography>
+                <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={600}
+                  >
+                    GRN NUMBER
+                  </Typography>
+                  <Typography variant="body1" fontWeight={700}>
+                    {selectedReturn.grnNumber}
+                  </Typography>
                 </Grid>
-                <Grid item xs={12} sm={6} md={3}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={600}>RETURN DATE</Typography>
-                  <Typography variant="body1" fontWeight={700} color="#0F172A">{selectedReturn.returnDate}</Typography>
+                <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={600}
+                  >
+                    RETURN DATE
+                  </Typography>
+                  <Typography variant="body1" fontWeight={700}>
+                    {selectedReturn.returnDate}
+                  </Typography>
                 </Grid>
-                <Grid item xs={12} sm={6} md={3}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={600}>TOTAL AMOUNT</Typography>
-                  <Typography variant="body1" fontWeight={750} color="primary.main">₹{Number(selectedReturn.totalAmount || 0).toFixed(2)}</Typography>
+                <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    fontWeight={600}
+                  >
+                    TOTAL AMOUNT
+                  </Typography>
+                  <Typography
+                    variant="body1"
+                    fontWeight={750}
+                    color="primary.main"
+                  >
+                    ₹{Number(selectedReturn.totalAmount || 0).toFixed(2)}
+                  </Typography>
                 </Grid>
                 {selectedReturn.remarks && (
-                  <Grid item xs={12} sx={{ mt: 1 }}>
-                    <Typography variant="caption" color="text.secondary" fontWeight={600}>REMARKS</Typography>
-                    <Typography variant="body2" color="#334155">{selectedReturn.remarks}</Typography>
+                  <Grid size={{ xs: 12 }} sx={{ mt: 1 }}>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      fontWeight={600}
+                    >
+                      REMARKS
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {selectedReturn.remarks}
+                    </Typography>
                   </Grid>
                 )}
               </Grid>
@@ -866,27 +1109,43 @@ export default function PurchaseReturn() {
           <Typography variant="subtitle1" fontWeight={700} mb={1.5}>
             Items Returned
           </Typography>
-          <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>
+          <TableContainer
+            component={Paper}
+            variant="outlined"
+            sx={{ borderRadius: "12px", overflow: "hidden" }}
+          >
             <Table size="small">
-              <TableHead sx={{ bgcolor: "#F1F5F9" }}>
+              <TableHead sx={{ bgcolor: "action.hover" }}>
                 <TableRow>
                   <TableCell sx={{ fontWeight: 700 }}>SI No</TableCell>
                   <TableCell sx={{ fontWeight: 700 }}>Medicine</TableCell>
                   <TableCell sx={{ fontWeight: 700 }}>Batch No</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }} align="right">Return Qty</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }} align="right">Purchase Rate</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }} align="right">Amount</TableCell>
+                  <TableCell sx={{ fontWeight: 700 }} align="right">
+                    Return Qty
+                  </TableCell>
+                  <TableCell sx={{ fontWeight: 700 }} align="right">
+                    Purchase Rate
+                  </TableCell>
+                  <TableCell sx={{ fontWeight: 700 }} align="right">
+                    Amount
+                  </TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {selectedReturnItems.map((item, index) => (
                   <TableRow key={item.id || index}>
                     <TableCell>{index + 1}</TableCell>
-                    <TableCell sx={{ fontWeight: 600 }}>{item.medicineName}</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>
+                      {item.medicineName}
+                    </TableCell>
                     <TableCell>{item.batchNo || "-"}</TableCell>
                     <TableCell align="right">{item.returnQty}</TableCell>
-                    <TableCell align="right">₹{Number(item.purchaseRate || 0).toFixed(2)}</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 600 }}>₹{Number(item.amount || 0).toFixed(2)}</TableCell>
+                    <TableCell align="right">
+                      ₹{Number(item.purchaseRate || 0).toFixed(2)}
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 600 }}>
+                      ₹{Number(item.amount || 0).toFixed(2)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

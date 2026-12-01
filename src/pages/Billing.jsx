@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { toast } from "react-toastify";
 
 import {
   Box,
@@ -22,6 +23,9 @@ import {
   Select,
   MenuItem,
   Autocomplete,
+  CircularProgress,
+  Tabs,
+  Tab,
 } from "@mui/material";
 
 import SearchIcon from "@mui/icons-material/Search";
@@ -36,14 +40,14 @@ import Tooltip from "@mui/material/Tooltip";
 import { useNavigate } from "react-router-dom";
 
 import api from "../services/api";
+import InvoiceHistory from "./InvoiceHistory";
+import { sortNewestFirst } from "../utils/sortNewestFirst";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import hospitalLogo from "/logo.png";
 
-import Snackbar from "@mui/material/Snackbar";
-import Alert from "@mui/material/Alert";
-
 export default function PatientBilling() {
+  const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
 
   const [patients, setPatients] = useState([]);
@@ -53,9 +57,14 @@ export default function PatientBilling() {
   const [selectedVisitId, setSelectedVisitId] = useState("");
 
   const [isSaved, setIsSaved] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    crypto.randomUUID(),
+  );
 
   const [availableCharges, setAvailableCharges] = useState([]);
   const [selectedCharge, setSelectedCharge] = useState("");
+  const [selectedChargeQuantity, setSelectedChargeQuantity] = useState(1);
   const [additionalCharges, setAdditionalCharges] = useState([]);
   const [discount, setDiscount] = useState(0);
   const [subtotal, setSubtotal] = useState(0);
@@ -66,20 +75,6 @@ export default function PatientBilling() {
     upiAmount: "",
     cardAmount: "",
   });
-
-  const [notification, setNotification] = useState({
-    open: false,
-    message: "",
-    severity: "success",
-  });
-
-  const showNotification = (message, severity = "success") => {
-    setNotification({
-      open: true,
-      message,
-      severity,
-    });
-  };
 
   useEffect(() => {
     if (location.state?.patientId) {
@@ -114,6 +109,13 @@ export default function PatientBilling() {
   const handleAddCharge = () => {
     if (!selectedCharge) return;
 
+    const quantity = Number(selectedChargeQuantity);
+
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      toast.warning("Quantity must be a whole number greater than 0");
+      return;
+    }
+
     const charge = availableCharges.find((c) => c.configKey === selectedCharge);
 
     if (!charge) return;
@@ -123,7 +125,7 @@ export default function PatientBilling() {
     );
 
     if (alreadyAdded) {
-      alert("Charge already added");
+      toast.warning("Charge already added");
       return;
     }
 
@@ -132,12 +134,13 @@ export default function PatientBilling() {
       {
         configKey: charge.configKey,
         chargeName: charge.configKey.replaceAll("_", " "),
-        qty: 1,
+        qty: quantity,
         amount: Number(charge.configValue),
       },
     ]);
 
     setSelectedCharge("");
+    setSelectedChargeQuantity(1);
   };
 
   const handleRemoveCharge = (key) => {
@@ -161,6 +164,37 @@ export default function PatientBilling() {
     invoiceNumber: "",
   });
 
+  const clearBillForm = () => {
+    setSelectedPatient(null);
+    setSearch("");
+    setVisits([]);
+    setSelectedVisitId("");
+    setIsSaved(false);
+    setAdditionalCharges([]);
+    setSelectedCharge("");
+    setSelectedChargeQuantity(1);
+    setDiscount(0);
+    setPaymentMode("CASH");
+    setSplitPayment({
+      cashAmount: "",
+      upiAmount: "",
+      cardAmount: "",
+    });
+    setBillData({
+      medicineItems: [],
+      labItems: [],
+      additionalCharges: [],
+      physioItems: [],
+      opdItems: [],
+      totalAmount: 0,
+      bedCharge: 0,
+      discount: 0,
+      patientName: "",
+      invoiceNumber: "",
+      paymentMode: "",
+    });
+  };
+
   // ======================================================
   // SAFE NUMBER
   // ======================================================
@@ -170,12 +204,16 @@ export default function PatientBilling() {
     return isNaN(num) ? 0 : num;
   };
 
+  const getAdditionalChargeQuantity = (charge) =>
+    Math.max(Number(charge.quantity ?? charge.qty) || 1, 1);
+
   // ===========================
   // TOTAL CALCULATION
   // ===========================
 
   const additionalTotal = additionalCharges.reduce(
-    (sum, item) => sum + Number(item.amount || 0),
+    (sum, item) =>
+      sum + Number(item.amount || 0) * getAdditionalChargeQuantity(item),
     0,
   );
 
@@ -234,7 +272,7 @@ export default function PatientBilling() {
   const loadPatients = async () => {
     try {
       const res = await api.get("/api/patients");
-      setPatients(res.data.data || []);
+      setPatients(sortNewestFirst(res.data.data || []));
     } catch (err) {
       console.error(err);
     }
@@ -304,7 +342,7 @@ export default function PatientBilling() {
     }
 
     if (!patient) {
-      alert("Patient not found");
+      toast.error("Patient not found");
       return;
     }
 
@@ -334,16 +372,14 @@ export default function PatientBilling() {
 
   const handleFetchInvoice = async () => {
     if (!selectedVisitId) {
-      alert("Please select visit");
+      toast.warning("Please select visit");
       return;
     }
 
     setLoading(true);
 
     try {
-      const res = await api.get(
-        `/api/bills/fetchDetails/${selectedVisitId}/0`,
-      );
+      const res = await api.get(`/api/bills/fetchDetails/${selectedVisitId}/0`);
 
       setBillData({
         medicineItems: res.data.medicineItems || [],
@@ -372,30 +408,53 @@ export default function PatientBilling() {
   // ======================================================
 
   const handleSaveInvoice = async () => {
+    if (isSubmitting || isSaved) return;
+
     if (!selectedVisitId) {
-      alert("Please select visit");
+      toast.warning("Please select visit");
       return;
     }
     if (
       paymentMode === "SPLIT" &&
       Math.abs(splitPaymentTotal - grandTotalAmount) > 0.01
     ) {
-      showNotification(
+      toast.warning(
         `Split total (Rs. ${splitPaymentTotal.toFixed(2)}) must equal Net Payable (Rs. ${grandTotalAmount.toFixed(2)}).`,
-        "warning",
       );
       return;
     }
+
+    setIsSubmitting(true);
+
     try {
+      const additionalChargesForSave = additionalCharges.map((charge) => {
+        const quantity = getAdditionalChargeQuantity(charge);
+        const unitAmount = safeNumber(charge.amount);
+        const lineTotal = unitAmount * quantity;
+
+        return {
+          ...charge,
+          qty: quantity,
+          quantity,
+          unitAmount,
+          amount: lineTotal,
+          subtotal: lineTotal,
+        };
+      });
+
       const res = await api.post("/api/bills/generate", {
-        visitId: selectedVisitId, 
+        visitId: selectedVisitId,
         bedId: 0,
-        additionalCharges,
+        additionalCharges: additionalChargesForSave,
         discount: discount,
         paymentMode,
-        cashAmount: paymentMode === "SPLIT" ? Number(splitPayment.cashAmount || 0) : 0,
-        upiAmount: paymentMode === "SPLIT" ? Number(splitPayment.upiAmount || 0) : 0,
-        cardAmount: paymentMode === "SPLIT" ? Number(splitPayment.cardAmount || 0) : 0,
+        idempotencyKey,
+        cashAmount:
+          paymentMode === "SPLIT" ? Number(splitPayment.cashAmount || 0) : 0,
+        upiAmount:
+          paymentMode === "SPLIT" ? Number(splitPayment.upiAmount || 0) : 0,
+        cardAmount:
+          paymentMode === "SPLIT" ? Number(splitPayment.cardAmount || 0) : 0,
       });
 
       setBillData({
@@ -416,15 +475,14 @@ export default function PatientBilling() {
         paymentMode: res.data.paymentMode || "",
       });
 
-      setIsSaved(true);
-
-      setTimeout(() => {
-      //  generatePDF();
-      }, 300);
-
-      showNotification("Invoice Saved Successfully", "success");
+      toast.success("Invoice Saved Successfully");
+      clearBillForm();
+      setIdempotencyKey(crypto.randomUUID());
     } catch (err) {
       console.error(err);
+      toast.error("Failed to generate invoice");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -594,6 +652,10 @@ export default function PatientBilling() {
       const tableBody = [];
 
       let serialNo = 1;
+      const pdfAdditionalCharges =
+        billData.additionalCharges?.length > 0
+          ? billData.additionalCharges
+          : additionalCharges;
 
       // // ============================================
       // ============================================
@@ -685,7 +747,7 @@ export default function PatientBilling() {
       // ADDITIONAL CHARGES
       // ============================================
 
-      if (additionalCharges.length > 0) {
+      if (pdfAdditionalCharges.length > 0) {
         tableBody.push([
           {
             content: "OTHER CHARGES",
@@ -699,13 +761,25 @@ export default function PatientBilling() {
           },
         ]);
 
-        additionalCharges.forEach((c) => {
+        pdfAdditionalCharges.forEach((c) => {
+          const quantity = getAdditionalChargeQuantity(c);
+          const lineTotal =
+            c.subtotal !== undefined
+              ? safeNumber(c.subtotal)
+              : c.unitAmount !== undefined
+                ? safeNumber(c.unitAmount) * quantity
+                : safeNumber(c.amount) * quantity;
+          const unitAmount =
+            c.unitAmount !== undefined
+              ? safeNumber(c.unitAmount)
+              : lineTotal / quantity;
+
           tableBody.push([
             serialNo++,
             c.chargeName,
-            c.qty,
-            safeNumber(c.amount).toFixed(2),
-            safeNumber(c.amount).toFixed(2),
+            quantity,
+            unitAmount.toFixed(2),
+            lineTotal.toFixed(2),
           ]);
         });
       }
@@ -899,7 +973,7 @@ export default function PatientBilling() {
       doc.save(`${invoiceNo}.pdf`);
     } catch (error) {
       console.error(error);
-      showNotification("Failed to generate invoice PDF", "error");
+      toast.error("Failed to generate invoice PDF");
     }
   };
 
@@ -915,894 +989,1042 @@ export default function PatientBilling() {
         minHeight: "auto",
       }}
     >
-      {/* ====================================================== */}
-      {/* COMPACT SEARCH PANEL */}
-      {/* ====================================================== */}
-
-      <Paper
-        elevation={0}
+      <Tabs
+        value={activeTab}
+        onChange={(_, newValue) => setActiveTab(newValue)}
+        variant="fullWidth"
         sx={{
-          p: 3,
           mb: 3,
-
-          borderRadius: "20px",
-
-          background: "linear-gradient(135deg, #1E40AF 0%, #3B82F6 100%)",
-
-          color: "#fff",
-
-          boxShadow: "0 10px 30px rgba(30,64,175,0.20)",
+          minHeight: 48,
+          backgroundColor: "#fff",
+          borderRadius: "14px",
+          boxShadow: "0 4px 16px rgba(15, 23, 42, 0.08)",
+          "& .MuiTab-root": {
+            minHeight: 48,
+            textTransform: "none",
+            fontWeight: 700,
+            fontSize: "0.95rem",
+          },
         }}
       >
-        {/* HEADER */}
+        <Tab
+          icon={<ReceiptIcon />}
+          iconPosition="start"
+          label="Invoice Billing"
+        />
+        <Tab
+          icon={<HistoryIcon />}
+          iconPosition="start"
+          label="Invoice History"
+        />
+      </Tabs>
 
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 2,
-            flexWrap: "wrap",
-          }}
-        >
-          {/* SEARCH */}
+      {activeTab === 0 ? (
+        <>
+          {/* ====================================================== */}
+          {/* COMPACT SEARCH PANEL */}
+          {/* ====================================================== */}
 
-          <Autocomplete
-            freeSolo
-            options={patients}
-            inputValue={search}
-            onInputChange={(_, newInput) => setSearch(newInput)}
-            onChange={async (_, value) => {
-              if (!value) {
-                setSelectedPatient(null);
-                setVisits([]);
-                setSelectedVisitId("");
-                return;
-              }
-              await handlePatientSearch(value);
-            }}
-            filterOptions={filterPatientOptions}
-            getOptionLabel={(option) =>
-              typeof option === "string" ? option : getPatientLabel(option)
-            }
-            noOptionsText="No matching patient"
+          <Paper
+            elevation={0}
             sx={{
-              width: 320,
-              "& .MuiOutlinedInput-root": {
-                height: 44,
-                borderRadius: "14px",
-                backgroundColor: "#fff",
-              },
-              "& .MuiAutocomplete-inputRoot": {
-                fontWeight: 600,
-              },
-            }}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                size="small"
-                placeholder="Search PRN / Name ..."
-                onKeyDown={(e) => e.key === "Enter" && handlePatientSearch()}
-                InputProps={{
-                  ...params.InputProps,
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon sx={{ color: "#64748b" }} />
-                    </InputAdornment>
-                  ),
-                }}
-              />
-            )}
-          />
-
-          {/* VISIT */}
-
-          <FormControl
-            size="small"
-            sx={{
-              width: 180,
-            }}
-          >
-            <Select
-              value={selectedVisitId}
-              onChange={(e) => setSelectedVisitId(e.target.value)}
-              displayEmpty
-              sx={{
-                height: 44,
-
-                borderRadius: "14px",
-
-                backgroundColor: "#fff",
-
-                fontWeight: 600,
-              }}
-            >
-              <MenuItem value="">Select Visit</MenuItem>
-
-              {visits.map((visit) => (
-                <MenuItem key={visit.id} value={visit.id}>
-                  {visit.visitNumber}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          {/* BUTTON */}
-
-          <Button
-            variant="contained"
-            startIcon={<SearchIcon />}
-            onClick={handleFetchInvoice}
-            disabled={loading}
-            sx={{
-              minWidth: 190,
-              height: 50,
-
-              borderRadius: "14px",
-
-              textTransform: "none",
-
-              fontSize: "0.95rem",
-              fontWeight: 700,
-
-              background: "linear-gradient(135deg,#10B981,#059669)",
-
-              boxShadow: "0 8px 24px rgba(16,185,129,0.25)",
-
-              "&:hover": {
-                background: "linear-gradient(135deg,#059669,#047857)",
-
-                transform: "translateY(-2px)",
-              },
-            }}
-          >
-            {loading ? "Loading..." : "Fetch Invoice"}
-          </Button>
-        </Box>
-
-        {/* PATIENT DETAILS */}
-
-        <Box
-          sx={{
-            mt: 3,
-
-            display: "flex",
-            flexWrap: "wrap",
-
-            gap: 2,
-
-            p: 2,
-
-            borderRadius: "16px",
-
-            background: "rgba(255,255,255,0.15)",
-
-            backdropFilter: "blur(10px)",
-
-            border: "1px solid rgba(255,255,255,0.20)",
-          }}
-        >
-          <Typography variant="body2">
-            <strong>Name:</strong>{" "}
-            <strong>{selectedPatient?.name || "-"}</strong>
-          </Typography>
-
-          <Typography variant="body2">
-            <strong>PRN:</strong>{" "}
-            <strong>
-              {selectedPatient
-                ? `PRN${String(selectedPatient.id).padStart(4, "0")}`
-                : "-"}
-            </strong>
-          </Typography>
-
-          <Typography variant="body2">
-            <strong>Visit:</strong>
-            <strong> {selectedVisit?.visitNumber || "-"}</strong>
-          </Typography>
-
-          <Typography variant="body2">
-            <strong>Mobile:</strong>{" "}
-            {selectedPatient?.phone || selectedPatient?.mobile || "-"}
-          </Typography>
-
-          <Typography variant="body2">
-            <strong>Date:</strong>{" "}
-            {selectedVisit?.visitDate
-              ? new Date(selectedVisit.visitDate).toLocaleDateString("en-IN")
-              : "-"}
-          </Typography>
-
-          <Typography variant="body2">
-            <strong>Invoice:</strong> {billData.invoiceNumber || "-"}
-          </Typography>
-        </Box>
-      </Paper>
-
-      {/* ====================================================== */}
-      {/* BILL PREVIEW */}
-      {/* ====================================================== */}
-
-      <Card
-        sx={{
-          borderRadius: "16px",
-          boxShadow: "0 4px 20px rgba(0,0,0,0.05)",
-        }}
-      >
-        <CardContent>
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              mb: 2,
-            }}
-          >
-            <Typography
-              variant="h6"
-              sx={{
-                fontWeight: 700,
-                color: "#1e3a8a",
-              }}
-            >
-              Invoice Preview
-            </Typography>
-
-            <Chip
-              label={billData.invoiceNumber || "Draft"}
-              color="primary"
-              variant="outlined"
-            />
-          </Box>
-
-          <Divider sx={{ mb: 2 }} />
-
-          <Box
-            sx={{
-              display: "flex",
-              gap: 2,
+              p: 3,
               mb: 3,
-              alignItems: "center",
-              flexWrap: "wrap",
+
+              borderRadius: "20px",
+
+              background: "linear-gradient(135deg, #1E40AF 0%, #3B82F6 100%)",
+
+              color: "#fff",
+
+              boxShadow: "0 10px 30px rgba(30,64,175,0.20)",
             }}
           >
-            <Autocomplete
-              size="small"
+            {/* HEADER */}
+
+            <Box
               sx={{
-                minWidth: 350,
-                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                gap: 2,
+                flexWrap: "wrap",
               }}
-              options={availableCharges}
-              value={
-                availableCharges.find((c) => c.configKey === selectedCharge) ||
-                null
-              }
-              onChange={(event, newValue) => {
-                setSelectedCharge(newValue ? newValue.configKey : "");
-              }}
-              getOptionLabel={(option) =>
-                `${option.configKey.replaceAll("_", " ")}`
-              }
-              isOptionEqualToValue={(option, value) =>
-                option.configKey === value.configKey
-              }
-              renderOption={(props, option) => (
-                <Box
-                  component="li"
-                  {...props}
+            >
+              {/* SEARCH */}
+
+              <Autocomplete
+                freeSolo
+                options={patients}
+                inputValue={search}
+                onInputChange={(_, newInput) => setSearch(newInput)}
+                onChange={async (_, value) => {
+                  if (!value) {
+                    clearBillForm();
+                    return;
+                  }
+                  await handlePatientSearch(value);
+                }}
+                filterOptions={filterPatientOptions}
+                getOptionLabel={(option) =>
+                  typeof option === "string" ? option : getPatientLabel(option)
+                }
+                noOptionsText="No matching patient"
+                sx={{
+                  width: 320,
+                  "& .MuiOutlinedInput-root": {
+                    height: 44,
+                    borderRadius: "14px",
+                    backgroundColor: "#fff",
+                  },
+                  "& .MuiAutocomplete-inputRoot": {
+                    fontWeight: 600,
+                  },
+                }}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    size="small"
+                    placeholder="Search PRN / Name ..."
+                    onKeyDown={(e) =>
+                      e.key === "Enter" && handlePatientSearch()
+                    }
+                    InputProps={{
+                      ...params.InputProps,
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon sx={{ color: "#64748b" }} />
+                        </InputAdornment>
+                      ),
+                    }}
+                  />
+                )}
+              />
+
+              {/* VISIT */}
+
+              <FormControl
+                size="small"
+                sx={{
+                  width: 180,
+                }}
+              >
+                <Select
+                  value={selectedVisitId}
+                  onChange={(e) => setSelectedVisitId(e.target.value)}
+                  displayEmpty
                   sx={{
-                    display: "flex",
-                    justifyContent: "space-between",
+                    height: 44,
+
+                    borderRadius: "14px",
+
+                    backgroundColor: "#fff",
+
+                    fontWeight: 600,
+                  }}
+                >
+                  <MenuItem value="">Select Visit</MenuItem>
+
+                  {visits.map((visit) => (
+                    <MenuItem key={visit.id} value={visit.id}>
+                      {visit.visitNumber}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+
+              {/* BUTTON */}
+
+              <Button
+                variant="contained"
+                startIcon={<SearchIcon />}
+                onClick={handleFetchInvoice}
+                disabled={loading}
+                sx={{
+                  minWidth: 190,
+                  height: 50,
+
+                  borderRadius: "14px",
+
+                  textTransform: "none",
+
+                  fontSize: "0.95rem",
+                  fontWeight: 700,
+
+                  background: "linear-gradient(135deg,#10B981,#059669)",
+
+                  boxShadow: "0 8px 24px rgba(16,185,129,0.25)",
+
+                  "&:hover": {
+                    background: "linear-gradient(135deg,#059669,#047857)",
+
+                    transform: "translateY(-2px)",
+                  },
+                }}
+              >
+                {loading ? "Loading..." : "Fetch Invoice"}
+              </Button>
+            </Box>
+
+            {/* PATIENT DETAILS */}
+
+            <Box
+              sx={{
+                mt: 2.5,
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "repeat(2, minmax(0, 1fr))",
+                  sm: "repeat(3, minmax(0, 1fr))",
+                  lg: "repeat(6, minmax(0, 1fr))",
+                },
+                gap: 2,
+                p: 2,
+                borderRadius: "14px",
+                background: "rgba(255,255,255,0.14)",
+                backdropFilter: "blur(10px)",
+                border: "1px solid rgba(255,255,255,0.22)",
+              }}
+            >
+              <Box>
+                <Typography
+                  variant="caption"
+                  sx={{ color: "rgba(255,255,255,0.78)", fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  NAME
+                </Typography>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 700, mt: 0.25 }}>
+                  {selectedPatient?.name || "-"}
+                </Typography>
+              </Box>
+
+              <Box>
+                <Typography
+                  variant="caption"
+                  sx={{ color: "rgba(255,255,255,0.78)", fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  PRN
+                </Typography>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 700, mt: 0.25 }}>
+                  {selectedPatient
+                    ? `PRN${String(selectedPatient.id).padStart(4, "0")}`
+                    : "-"}
+                </Typography>
+              </Box>
+
+              <Box>
+                <Typography
+                  variant="caption"
+                  sx={{ color: "rgba(255,255,255,0.78)", fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  VISIT
+                </Typography>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 700, mt: 0.25 }}>
+                  {selectedVisit?.visitNumber || "-"}
+                </Typography>
+              </Box>
+
+              <Box>
+                <Typography
+                  variant="caption"
+                  sx={{ color: "rgba(255,255,255,0.78)", fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  MOBILE
+                </Typography>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 600, mt: 0.25 }}>
+                  {selectedPatient?.phone || selectedPatient?.mobile || "-"}
+                </Typography>
+              </Box>
+
+              <Box>
+                <Typography
+                  variant="caption"
+                  sx={{ color: "rgba(255,255,255,0.78)", fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  DATE
+                </Typography>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 600, mt: 0.25 }}>
+                  {selectedVisit?.visitDate
+                    ? new Date(selectedVisit.visitDate).toLocaleDateString("en-IN")
+                    : "-"}
+                </Typography>
+              </Box>
+
+              <Box>
+                <Typography
+                  variant="caption"
+                  sx={{ color: "rgba(255,255,255,0.78)", fontWeight: 700, letterSpacing: "0.04em", display: "block" }}
+                >
+                  INVOICE
+                </Typography>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 700, mt: 0.25 }}>
+                  {billData.invoiceNumber || "-"}
+                </Typography>
+              </Box>
+            </Box>
+          </Paper>
+
+          {/* ====================================================== */}
+          {/* BILL PREVIEW */}
+          {/* ====================================================== */}
+
+          <Card
+            sx={{
+              borderRadius: "16px",
+              boxShadow: "0 4px 20px rgba(0,0,0,0.05)",
+            }}
+          >
+            <CardContent>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  mb: 2,
+                }}
+              >
+                <Typography
+                  variant="h6"
+                  sx={{
+                    fontWeight: 700,
+                    color: "#1e3a8a",
+                  }}
+                >
+                  Invoice Preview
+                </Typography>
+
+                <Chip
+                  label={billData.invoiceNumber || "Draft"}
+                  color="primary"
+                  variant="outlined"
+                />
+              </Box>
+
+              <Divider sx={{ mb: 2 }} />
+
+              <Box
+                sx={{
+                  display: "flex",
+                  gap: 2,
+                  mb: 3,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <Autocomplete
+                  size="small"
+                  sx={{
+                    minWidth: 350,
+                    flex: 1,
+                  }}
+                  options={availableCharges}
+                  value={
+                    availableCharges.find(
+                      (c) => c.configKey === selectedCharge,
+                    ) || null
+                  }
+                  onChange={(event, newValue) => {
+                    setSelectedCharge(newValue ? newValue.configKey : "");
+                  }}
+                  getOptionLabel={(option) =>
+                    `${option.configKey.replaceAll("_", " ")}`
+                  }
+                  isOptionEqualToValue={(option, value) =>
+                    option.configKey === value.configKey
+                  }
+                  renderOption={(props, option) => (
+                    <Box
+                      component="li"
+                      {...props}
+                      sx={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        width: "100%",
+                      }}
+                    >
+                      <span>{option.configKey.replaceAll("_", " ")}</span>-{" "}
+                      <strong>₹{option.configValue}</strong>
+                    </Box>
+                  )}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Search Additional Charges"
+                      placeholder="Type Charge Name"
+                    />
+                  )}
+                />
+
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Qty"
+                  value={selectedChargeQuantity}
+                  onChange={(event) =>
+                    setSelectedChargeQuantity(event.target.value)
+                  }
+                  inputProps={{ min: 1, step: 1 }}
+                  sx={{ width: 110 }}
+                />
+
+                <Button
+                  variant="contained"
+                  startIcon={<AddCircleIcon />}
+                  onClick={handleAddCharge}
+                  sx={{
+                    minWidth: 170,
+                    height: 50,
+
+                    borderRadius: "14px",
+                    textTransform: "none",
+
+                    fontSize: "0.95rem",
+                    fontWeight: 700,
+                    letterSpacing: "0.3px",
+
+                    background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
+
+                    boxShadow: "0 8px 24px rgba(30,64,175,0.25)",
+
+                    transition: "all 0.3s ease",
+
+                    "&:hover": {
+                      background: "linear-gradient(135deg, #1D4ED8, #0891B2)",
+                      transform: "translateY(-2px)",
+                      boxShadow: "0 12px 28px rgba(30,64,175,0.35)",
+                    },
+
+                    "&:active": {
+                      transform: "scale(0.98)",
+                    },
+                  }}
+                >
+                  Add Charge
+                </Button>
+              </Box>
+
+              <TableContainer
+                component={Paper}
+                variant="outlined"
+                sx={{ borderRadius: "14px", overflow: "hidden" }}
+              >
+                <Table
+                  size="small"
+                  sx={{
+                    tableLayout: "fixed",
                     width: "100%",
                   }}
                 >
-                  <span>{option.configKey.replaceAll("_", " ")}</span>-{" "}
-                  <strong>₹{option.configValue}</strong>
-                </Box>
-              )}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Search Additional Charges"
-                  placeholder="Type Charge Name"
-                />
-              )}
-            />
+                  {/* ========================================= */}
+                  {/* TABLE HEADER */}
+                  {/* ========================================= */}
 
-            <Button
-              variant="contained"
-              startIcon={<AddCircleIcon />}
-              onClick={handleAddCharge}
-              sx={{
-                minWidth: 170,
-                height: 50,
-
-                borderRadius: "14px",
-                textTransform: "none",
-
-                fontSize: "0.95rem",
-                fontWeight: 700,
-                letterSpacing: "0.3px",
-
-                background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
-
-                boxShadow: "0 8px 24px rgba(30,64,175,0.25)",
-
-                transition: "all 0.3s ease",
-
-                "&:hover": {
-                  background: "linear-gradient(135deg, #1D4ED8, #0891B2)",
-                  transform: "translateY(-2px)",
-                  boxShadow: "0 12px 28px rgba(30,64,175,0.35)",
-                },
-
-                "&:active": {
-                  transform: "scale(0.98)",
-                },
-              }}
-            >
-              Add Charge
-            </Button>
-          </Box>
-
-          <TableContainer>
-            <Table
-              sx={{
-                tableLayout: "fixed",
-                width: "100%",
-              }}
-            >
-              {/* ========================================= */}
-              {/* TABLE HEADER */}
-              {/* ========================================= */}
-
-              <TableHead
-                sx={{
-                  backgroundColor: "#f1f5f9",
-                }}
-              >
-                <TableRow>
-                  <TableCell
+                  <TableHead
                     sx={{
-                      fontWeight: 700,
-                      width: "45%",
+                      background: "linear-gradient(90deg, #1E40AF, #3B82F6)",
                     }}
                   >
-                    Description
-                  </TableCell>
-
-                  <TableCell
-                    align="center"
-                    sx={{
-                      fontWeight: 700,
-                      width: "15%",
-                    }}
-                  >
-                    Qty
-                  </TableCell>
-
-                  <TableCell
-                    align="right"
-                    sx={{
-                      fontWeight: 700,
-                      width: "20%",
-                    }}
-                  >
-                    Price
-                  </TableCell>
-
-                  <TableCell
-                    align="right"
-                    sx={{
-                      fontWeight: 700,
-                      width: "20%",
-                    }}
-                  >
-                    Subtotal
-                  </TableCell>
-                </TableRow>
-              </TableHead>
-
-              {/* ========================================= */}
-              {/* TABLE BODY */}
-              {/* ========================================= */}
-
-              <TableBody>
-                {/* ========================================= */}
-                {/* BED CHARGES */}
-                {/* ========================================= */}
-
-                {billData.bedCharge > 0 && (
-                  <>
-                    <TableRow
-                      sx={{
-                        backgroundColor: "#fee2e2",
-                      }}
-                    >
-                      <TableCell
-                        colSpan={4}
-                        sx={{
-                          fontWeight: "bold",
-                          color: "#78a8b9",
-                          fontSize: "14px",
-                          borderBottom: "none",
-                        }}
-                      >
-                        BED CHARGES
-                      </TableCell>
-                    </TableRow>
-
                     <TableRow>
-                      <TableCell>Bed Charges</TableCell>
-
-                      <TableCell align="center">1</TableCell>
-
-                      <TableCell align="right">
-                        ₹{safeNumber(billData.bedCharge).toFixed(2)}
-                      </TableCell>
-
-                      <TableCell align="right">
-                        ₹{safeNumber(billData.bedCharge).toFixed(2)}
-                      </TableCell>
-                    </TableRow>
-                  </>
-                )}
-
-                {/* ========================================= */}
-                {/* Additional Charges */}
-                {/* ========================================= */}
-
-                {additionalCharges.length > 0 && (
-                  <>
-                    <TableRow
-                      sx={{
-                        backgroundColor: "#ede9fe",
-                      }}
-                    >
                       <TableCell
-                        colSpan={4}
                         sx={{
-                          fontWeight: "bold",
-                          color: "#5b21b6",
+                          fontWeight: 700,
+                          color: "#fff",
+                          width: "45%",
                         }}
                       >
-                        OTHER CHARGES
+                        Description
+                      </TableCell>
+
+                      <TableCell
+                        align="center"
+                        sx={{
+                          fontWeight: 700,
+                          color: "#fff",
+                          width: "15%",
+                        }}
+                      >
+                        Qty
+                      </TableCell>
+
+                      <TableCell
+                        align="right"
+                        sx={{
+                          fontWeight: 700,
+                          color: "#fff",
+                          width: "20%",
+                        }}
+                      >
+                        Price
+                      </TableCell>
+
+                      <TableCell
+                        align="right"
+                        sx={{
+                          fontWeight: 700,
+                          color: "#fff",
+                          width: "20%",
+                        }}
+                      >
+                        Subtotal
                       </TableCell>
                     </TableRow>
+                  </TableHead>
 
-                    {additionalCharges.map((item) => (
-                      <TableRow key={item.configKey}>
-                        <TableCell>{item.chargeName}</TableCell>
+                  {/* ========================================= */}
+                  {/* TABLE BODY */}
+                  {/* ========================================= */}
 
-                        <TableCell align="center">{item.qty}</TableCell>
+                  <TableBody>
+                    {/* ========================================= */}
+                    {/* BED CHARGES */}
+                    {/* ========================================= */}
 
-                        <TableCell align="right">
-                          ₹{item.amount.toFixed(2)}
-                        </TableCell>
-
-                        <TableCell align="right">
-                          <Box
+                    {billData.bedCharge > 0 && (
+                      <>
+                        <TableRow
+                          sx={{
+                            backgroundColor: "#fee2e2",
+                          }}
+                        >
+                          <TableCell
+                            colSpan={4}
                             sx={{
-                              display: "flex",
-                              justifyContent: "flex-end",
-                              alignItems: "center",
-                              gap: 1,
+                              fontWeight: "bold",
+                              color: "#78a8b9",
+                              fontSize: "14px",
+                              borderBottom: "none",
                             }}
                           >
-                            ₹{item.amount.toFixed(2)}
-                            <Tooltip title="Remove Charge">
-                              <IconButton
-                                color="error"
-                                size="small"
-                                onClick={() =>
-                                  handleRemoveCharge(item.configKey)
-                                }
+                            BED CHARGES
+                          </TableCell>
+                        </TableRow>
+
+                        <TableRow>
+                          <TableCell>Bed Charges</TableCell>
+
+                          <TableCell align="center">1</TableCell>
+
+                          <TableCell align="right">
+                            ₹{safeNumber(billData.bedCharge).toFixed(2)}
+                          </TableCell>
+
+                          <TableCell align="right">
+                            ₹{safeNumber(billData.bedCharge).toFixed(2)}
+                          </TableCell>
+                        </TableRow>
+                      </>
+                    )}
+
+                    {/* ========================================= */}
+                    {/* Additional Charges */}
+                    {/* ========================================= */}
+
+                    {additionalCharges.length > 0 && (
+                      <>
+                        <TableRow
+                          sx={{
+                            backgroundColor: "#ede9fe",
+                          }}
+                        >
+                          <TableCell
+                            colSpan={4}
+                            sx={{
+                              fontWeight: "bold",
+                              color: "#5b21b6",
+                            }}
+                          >
+                            OTHER CHARGES
+                          </TableCell>
+                        </TableRow>
+
+                        {additionalCharges.map((item) => (
+                          <TableRow key={item.configKey}>
+                            <TableCell>{item.chargeName}</TableCell>
+
+                            <TableCell align="center">
+                              {getAdditionalChargeQuantity(item)}
+                            </TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(item.amount).toFixed(2)}
+                            </TableCell>
+
+                            <TableCell align="right">
+                              <Box
+                                sx={{
+                                  display: "flex",
+                                  justifyContent: "flex-end",
+                                  alignItems: "center",
+                                  gap: 1,
+                                }}
                               >
-                                <DeleteIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
+                                ₹
+                                {(
+                                  safeNumber(item.amount) *
+                                  getAdditionalChargeQuantity(item)
+                                ).toFixed(2)}
+                                <Tooltip title="Remove Charge">
+                                  <IconButton
+                                    color="error"
+                                    size="small"
+                                    onClick={() =>
+                                      handleRemoveCharge(item.configKey)
+                                    }
+                                  >
+                                    <DeleteIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              </Box>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </>
+                    )}
+
+                    {/* ========================================= */}
+                    {/* MEDICINES */}
+                    {/* ========================================= */}
+
+                    {billData.medicineItems?.length > 0 && (
+                      <>
+                        <TableRow
+                          sx={{
+                            backgroundColor: "#dcfce7",
+                          }}
+                        >
+                          <TableCell
+                            colSpan={4}
+                            sx={{
+                              fontWeight: "bold",
+                              color: "#166534",
+                              fontSize: "14px",
+                              borderBottom: "none",
+                            }}
+                          >
+                            MEDICINES
+                          </TableCell>
+                        </TableRow>
+
+                        {billData.medicineItems.map((m, i) => (
+                          <TableRow key={i}>
+                            <TableCell>{m.name}</TableCell>
+
+                            <TableCell align="center">{m.quantity}</TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(m.unitPrice).toFixed(2)}
+                            </TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(m.subtotal).toFixed(2)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </>
+                    )}
+
+                    {/* ========================================= */}
+                    {/* LAB TESTS */}
+                    {/* ========================================= */}
+
+                    {billData.labItems?.length > 0 && (
+                      <>
+                        <TableRow
+                          sx={{
+                            backgroundColor: "#fef9c3",
+                          }}
+                        >
+                          <TableCell
+                            colSpan={4}
+                            sx={{
+                              fontWeight: "bold",
+                              color: "#854d0e",
+                              fontSize: "14px",
+                              borderBottom: "none",
+                            }}
+                          >
+                            LAB TESTS
+                          </TableCell>
+                        </TableRow>
+
+                        {billData.labItems.map((l, i) => (
+                          <TableRow key={i}>
+                            <TableCell>{l.name}</TableCell>
+
+                            <TableCell align="center">1</TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(l.subtotal).toFixed(2)}
+                            </TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(l.subtotal).toFixed(2)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </>
+                    )}
+
+                    {/* ========================================= */}
+                    {/* PHYSIOTHERAPY */}
+                    {/* ========================================= */}
+
+                    {billData.physioItems?.length > 0 && (
+                      <>
+                        <TableRow
+                          sx={{
+                            backgroundColor: "#dbeafe",
+                          }}
+                        >
+                          <TableCell
+                            colSpan={4}
+                            sx={{
+                              fontWeight: "bold",
+                              color: "#1d4ed8",
+                              fontSize: "14px",
+                              borderBottom: "none",
+                            }}
+                          >
+                            PHYSIOTHERAPY CHARGES
+                          </TableCell>
+                        </TableRow>
+
+                        {billData.physioItems.map((p, i) => (
+                          <TableRow key={i}>
+                            <TableCell>{p.name}</TableCell>
+
+                            <TableCell align="center">{p.quantity}</TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(p.unitPrice).toFixed(2)}
+                            </TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(p.subtotal).toFixed(2)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </>
+                    )}
+
+                    {billData.opdItems?.length > 0 && (
+                      <>
+                        <TableRow
+                          sx={{
+                            backgroundColor: "#f5f5f5",
+                          }}
+                        >
+                          <TableCell
+                            colSpan={4}
+                            sx={{
+                              fontWeight: "bold",
+                              color: "#333333",
+                              fontSize: "14px",
+                              borderBottom: "none",
+                            }}
+                          >
+                            OPD CHARGES
+                          </TableCell>
+                        </TableRow>
+
+                        {billData.opdItems.map((o, i) => (
+                          <TableRow key={i}>
+                            <TableCell>{o.name}</TableCell>
+
+                            <TableCell align="center">1</TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(o.unitPrice).toFixed(2)}
+                            </TableCell>
+
+                            <TableCell align="right">
+                              ₹{safeNumber(o.subtotal).toFixed(2)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </>
+                    )}
+
+                    {/* ========================================= */}
+                    {/* GRAND TOTAL */}
+                    {/* ========================================= */}
+
+                    <TableRow>
+                      <TableCell colSpan={3}>Subtotal</TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{
+                          fontWeight: "bold",
+                          color: "#1e3a8a",
+                          fontSize: "18px",
+                        }}
+                      >
+                        ₹{subtotalAmount.toFixed(2)}
+                      </TableCell>
+                    </TableRow>
+
+                    <TableRow
+                      sx={{
+                        backgroundColor: "#fefce8",
+                      }}
+                    >
+                      <TableCell colSpan={3}>Discount</TableCell>
+                      <TableCell align="right">
+                        <TextField
+                          size="small"
+                          type="number"
+                          value={discount}
+                          onChange={(e) => setDiscount(e.target.value)}
+                          sx={{ width: 100 }}
+                        />
+                      </TableCell>
+                    </TableRow>
+
+                    <TableRow
+                      sx={{
+                        backgroundColor: "#fefce8",
+                      }}
+                    >
+                      <TableCell colSpan={3}>Payment Mode</TableCell>
+                      <TableCell align="right">
+                        <TextField
+                          select
+                          fullWidth
+                          label="Payment Mode"
+                          value={paymentMode}
+                          onChange={(e) => setPaymentMode(e.target.value)}
+                        >
+                          <MenuItem value="CASH">Cash</MenuItem>
+                          <MenuItem value="UPI">UPI</MenuItem>
+                          <MenuItem value="CARD">Card</MenuItem>
+                          <MenuItem value="SPLIT">Split Payment</MenuItem>
+                          <MenuItem value="INSURANCE">Insurance</MenuItem>
+                        </TextField>
+                      </TableCell>
+                    </TableRow>
+
+                    {paymentMode === "SPLIT" && (
+                      <TableRow sx={{ backgroundColor: "#f8fafc" }}>
+                        <TableCell colSpan={4}>
+                          <Box
+                            sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}
+                          >
+                            <TextField
+                              size="small"
+                              type="number"
+                              label="Cash Amount"
+                              value={splitPayment.cashAmount}
+                              onChange={(e) =>
+                                setSplitPayment({
+                                  ...splitPayment,
+                                  cashAmount: e.target.value,
+                                })
+                              }
+                              inputProps={{ min: 0 }}
+                              sx={{ flex: 1, minWidth: 150 }}
+                            />
+                            <TextField
+                              size="small"
+                              type="number"
+                              label="UPI Amount"
+                              value={splitPayment.upiAmount}
+                              onChange={(e) =>
+                                setSplitPayment({
+                                  ...splitPayment,
+                                  upiAmount: e.target.value,
+                                })
+                              }
+                              inputProps={{ min: 0 }}
+                              sx={{ flex: 1, minWidth: 150 }}
+                            />
+                            <TextField
+                              size="small"
+                              type="number"
+                              label="Card Amount"
+                              value={splitPayment.cardAmount}
+                              onChange={(e) =>
+                                setSplitPayment({
+                                  ...splitPayment,
+                                  cardAmount: e.target.value,
+                                })
+                              }
+                              inputProps={{ min: 0 }}
+                              sx={{ flex: 1, minWidth: 150 }}
+                            />
                           </Box>
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              display: "block",
+                              mt: 1,
+                              color:
+                                Math.abs(
+                                  splitPaymentTotal - grandTotalAmount,
+                                ) <= 0.01
+                                  ? "success.main"
+                                  : "error.main",
+                            }}
+                          >
+                            Split total: ₹{splitPaymentTotal.toFixed(2)} / ₹
+                            {grandTotalAmount.toFixed(2)}
+                          </Typography>
                         </TableCell>
                       </TableRow>
-                    ))}
-                  </>
-                )}
+                    )}
 
-                {/* ========================================= */}
-                {/* MEDICINES */}
-                {/* ========================================= */}
-
-                {billData.medicineItems?.length > 0 && (
-                  <>
-                    <TableRow
-                      sx={{
-                        backgroundColor: "#dcfce7",
-                      }}
-                    >
+                    <TableRow sx={{ backgroundColor: "#e0f2fe" }}>
+                      <TableCell colSpan={3} sx={{ fontWeight: "bold" }}>
+                        Net Payable
+                      </TableCell>
                       <TableCell
-                        colSpan={4}
+                        align="right"
                         sx={{
                           fontWeight: "bold",
-                          color: "#166534",
-                          fontSize: "14px",
-                          borderBottom: "none",
+                          color: "#1e3a8a",
+                          fontSize: "18px",
                         }}
                       >
-                        MEDICINES
+                        ₹{grandTotalAmount.toFixed(2)}
                       </TableCell>
                     </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
 
-                    {billData.medicineItems.map((m, i) => (
-                      <TableRow key={i}>
-                        <TableCell>{m.name}</TableCell>
+              {/* ACTIONS */}
 
-                        <TableCell align="center">{m.quantity}</TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(m.unitPrice).toFixed(2)}
-                        </TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(m.subtotal).toFixed(2)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </>
-                )}
-
-                {/* ========================================= */}
-                {/* LAB TESTS */}
-                {/* ========================================= */}
-
-                {billData.labItems?.length > 0 && (
-                  <>
-                    <TableRow
-                      sx={{
-                        backgroundColor: "#fef9c3",
-                      }}
-                    >
-                      <TableCell
-                        colSpan={4}
-                        sx={{
-                          fontWeight: "bold",
-                          color: "#854d0e",
-                          fontSize: "14px",
-                          borderBottom: "none",
-                        }}
-                      >
-                        LAB TESTS
-                      </TableCell>
-                    </TableRow>
-
-                    {billData.labItems.map((l, i) => (
-                      <TableRow key={i}>
-                        <TableCell>{l.name}</TableCell>
-
-                        <TableCell align="center">1</TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(l.subtotal).toFixed(2)}
-                        </TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(l.subtotal).toFixed(2)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </>
-                )}
-
-                {/* ========================================= */}
-                {/* PHYSIOTHERAPY */}
-                {/* ========================================= */}
-
-                {billData.physioItems?.length > 0 && (
-                  <>
-                    <TableRow
-                      sx={{
-                        backgroundColor: "#dbeafe",
-                      }}
-                    >
-                      <TableCell
-                        colSpan={4}
-                        sx={{
-                          fontWeight: "bold",
-                          color: "#1d4ed8",
-                          fontSize: "14px",
-                          borderBottom: "none",
-                        }}
-                      >
-                        PHYSIOTHERAPY CHARGES
-                      </TableCell>
-                    </TableRow>
-
-                    {billData.physioItems.map((p, i) => (
-                      <TableRow key={i}>
-                        <TableCell>{p.name}</TableCell>
-
-                        <TableCell align="center">{p.quantity}</TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(p.unitPrice).toFixed(2)}
-                        </TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(p.subtotal).toFixed(2)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </>
-                )}
-
-                {billData.opdItems?.length > 0 && (
-                  <>
-                    <TableRow
-                      sx={{
-                        backgroundColor: "#f5f5f5",
-                      }}
-                    >
-                      <TableCell
-                        colSpan={4}
-                        sx={{
-                          fontWeight: "bold",
-                          color: "#333333",
-                          fontSize: "14px",
-                          borderBottom: "none",
-                        }}
-                      >
-                        OPD CHARGES
-                      </TableCell>
-                    </TableRow>
-
-                    {billData.opdItems.map((o, i) => (
-                      <TableRow key={i}>
-                        <TableCell>{o.name}</TableCell>
-
-                        <TableCell align="center">1</TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(o.unitPrice).toFixed(2)}
-                        </TableCell>
-
-                        <TableCell align="right">
-                          ₹{safeNumber(o.subtotal).toFixed(2)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </>
-                )}
-
-                {/* ========================================= */}
-                {/* GRAND TOTAL */}
-                {/* ========================================= */}
-
-                <TableRow>
-                  <TableCell colSpan={3}>Subtotal</TableCell>
-                  <TableCell
-                    align="right"
-                    sx={{
-                      fontWeight: "bold",
-                      color: "#1e3a8a",
-                      fontSize: "18px",
-                    }}
-                  >
-                    ₹{subtotalAmount.toFixed(2)}
-                  </TableCell>
-                </TableRow>
-
-                <TableRow
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: 2,
+                  mt: 3,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Button
+                  variant="contained"
+                  startIcon={
+                    isSubmitting ? (
+                      <CircularProgress size={20} color="inherit" />
+                    ) : (
+                      <SaveIcon />
+                    )
+                  }
+                  onClick={handleSaveInvoice}
+                  disabled={isSaved || isSubmitting}
                   sx={{
-                    backgroundColor: "#fefce8",
+                    minWidth: 180,
+                    height: 50,
+
+                    borderRadius: "14px",
+                    textTransform: "none",
+
+                    fontSize: "0.95rem",
+                    fontWeight: 700,
+
+                    background:
+                      isSaved || isSubmitting
+                        ? "#CBD5E1"
+                        : "linear-gradient(135deg, #10B981, #059669)",
+
+                    color: isSaved || isSubmitting ? "#64748B" : "#fff",
+
+                    boxShadow:
+                      isSaved || isSubmitting
+                        ? "none"
+                        : "0 8px 24px rgba(16,185,129,0.25)",
+
+                    transition: "all 0.3s ease",
+
+                    "&:hover": {
+                      background:
+                        isSaved || isSubmitting
+                          ? "#CBD5E1"
+                          : "linear-gradient(135deg, #059669, #047857)",
+
+                      transform:
+                        isSaved || isSubmitting ? "none" : "translateY(-2px)",
+
+                      boxShadow:
+                        isSaved || isSubmitting
+                          ? "none"
+                          : "0 12px 28px rgba(16,185,129,0.35)",
+                    },
+
+                    "&:disabled": {
+                      background: "#E2E8F0",
+                      color: "#94A3B8",
+                    },
                   }}
                 >
-                  <TableCell colSpan={3}>Discount</TableCell>
-                  <TableCell align="right">
-                    <TextField
-                      size="small"
-                      type="number"
-                      value={discount}
-                      onChange={(e) => setDiscount(e.target.value)}
-                      sx={{ width: 100 }}
-                    />
-                  </TableCell>
-                </TableRow>
+                  {isSubmitting
+                    ? "Saving..."
+                    : isSaved
+                      ? "Invoice Saved"
+                      : "Save Invoice"}
+                </Button>
 
-                <TableRow
+                <Button
+                  variant="contained"
+                  startIcon={<ReceiptIcon />}
+                  onClick={generatePDF}
                   sx={{
-                    backgroundColor: "#fefce8",
+                    minWidth: 180,
+                    height: 50,
+
+                    borderRadius: "14px",
+                    textTransform: "none",
+
+                    fontSize: "0.95rem",
+                    fontWeight: 700,
+
+                    background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
+
+                    color: "#fff",
+
+                    boxShadow: "0 8px 24px rgba(30,64,175,0.25)",
+
+                    transition: "all 0.3s ease",
+
+                    "&:hover": {
+                      background: "linear-gradient(135deg, #1D4ED8, #0891B2)",
+
+                      transform: "translateY(-2px)",
+
+                      boxShadow: "0 12px 28px rgba(30,64,175,0.35)",
+                    },
+
+                    "&:active": {
+                      transform: "scale(0.98)",
+                    },
                   }}
                 >
-                  <TableCell colSpan={3}>Payment Mode</TableCell>
-                <TableCell align="right">
-                  <TextField
-                    select
-                    fullWidth
-                    label="Payment Mode"
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value)}
-                  >
-                    <MenuItem value="CASH">Cash</MenuItem>
-                    <MenuItem value="UPI">UPI</MenuItem>
-                    <MenuItem value="CARD">Card</MenuItem>
-                    <MenuItem value="SPLIT">Split Payment</MenuItem>
-                    <MenuItem value="INSURANCE">Insurance</MenuItem>
-                  </TextField>
-                </TableCell>
-                </TableRow>
+                  Generate PDF
+                </Button>
 
-                {paymentMode === "SPLIT" && (
-                  <TableRow sx={{ backgroundColor: "#f8fafc" }}>
-                    <TableCell colSpan={4}>
-                      <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
-                        <TextField
-                          size="small"
-                          type="number"
-                          label="Cash Amount"
-                          value={splitPayment.cashAmount}
-                          onChange={(e) =>
-                            setSplitPayment({ ...splitPayment, cashAmount: e.target.value })
-                          }
-                          inputProps={{ min: 0 }}
-                          sx={{ flex: 1, minWidth: 150 }}
-                        />
-                        <TextField
-                          size="small"
-                          type="number"
-                          label="UPI Amount"
-                          value={splitPayment.upiAmount}
-                          onChange={(e) =>
-                            setSplitPayment({ ...splitPayment, upiAmount: e.target.value })
-                          }
-                          inputProps={{ min: 0 }}
-                          sx={{ flex: 1, minWidth: 150 }}
-                        />
-                        <TextField
-                          size="small"
-                          type="number"
-                          label="Card Amount"
-                          value={splitPayment.cardAmount}
-                          onChange={(e) =>
-                            setSplitPayment({ ...splitPayment, cardAmount: e.target.value })
-                          }
-                          inputProps={{ min: 0 }}
-                          sx={{ flex: 1, minWidth: 150 }}
-                        />
-                      </Box>
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          display: "block",
-                          mt: 1,
-                          color:
-                            Math.abs(splitPaymentTotal - grandTotalAmount) <= 0.01
-                              ? "success.main"
-                              : "error.main",
-                        }}
-                      >
-                        Split total: ₹{splitPaymentTotal.toFixed(2)} / ₹
-                        {grandTotalAmount.toFixed(2)}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                )}
+                <Button
+                  variant="outlined"
+                  startIcon={<DeleteIcon />}
+                  onClick={clearBillForm}
+                  sx={{
+                    minWidth: 140,
+                    height: 50,
+                    borderRadius: "14px",
+                    textTransform: "none",
+                    fontSize: "0.95rem",
+                    fontWeight: 700,
+                    borderColor: "#EF4444",
+                    color: "#EF4444",
+                    "&:hover": {
+                      borderColor: "#DC2626",
+                      backgroundColor: "rgba(239, 68, 68, 0.04)",
+                    },
+                  }}
+                >
+                  Clear Form
+                </Button>
 
-                <TableRow sx={{ backgroundColor: "#e0f2fe" }}>
-                  <TableCell colSpan={3} sx={{ fontWeight: "bold" }}>
-                    Net Payable
-                  </TableCell>
-                  <TableCell
-                    align="right"
-                    sx={{
-                      fontWeight: "bold",
-                      color: "#1e3a8a",
-                      fontSize: "18px",
-                    }}
-                  >
-                    ₹{grandTotalAmount.toFixed(2)}
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </TableContainer>
-
-          {/* ACTIONS */}
-
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "flex-end",
-              gap: 2,
-              mt: 3,
-              flexWrap: "wrap",
-            }}
-          >
-            <Button
-              variant="contained"
-              startIcon={<SaveIcon />}
-              onClick={handleSaveInvoice}
-              disabled={isSaved}
-              sx={{
-                minWidth: 180,
-                height: 50,
-
-                borderRadius: "14px",
-                textTransform: "none",
-
-                fontSize: "0.95rem",
-                fontWeight: 700,
-
-                background: isSaved
-                  ? "#CBD5E1"
-                  : "linear-gradient(135deg, #10B981, #059669)",
-
-                color: isSaved ? "#64748B" : "#fff",
-
-                boxShadow: isSaved
-                  ? "none"
-                  : "0 8px 24px rgba(16,185,129,0.25)",
-
-                transition: "all 0.3s ease",
-
-                "&:hover": {
-                  background: isSaved
-                    ? "#CBD5E1"
-                    : "linear-gradient(135deg, #059669, #047857)",
-
-                  transform: isSaved ? "none" : "translateY(-2px)",
-
-                  boxShadow: isSaved
-                    ? "none"
-                    : "0 12px 28px rgba(16,185,129,0.35)",
-                },
-
-                "&:disabled": {
-                  background: "#E2E8F0",
-                  color: "#94A3B8",
-                },
-              }}
-            >
-              {isSaved ? "Invoice Saved" : "Save Invoice"}
-            </Button>
-
-            <Button
-              variant="contained"
-              startIcon={<ReceiptIcon />}
-              onClick={generatePDF}
-              sx={{
-                minWidth: 180,
-                height: 50,
-
-                borderRadius: "14px",
-                textTransform: "none",
-
-                fontSize: "0.95rem",
-                fontWeight: 700,
-
-                background: "linear-gradient(135deg, #1E40AF, #06B6D4)",
-
-                color: "#fff",
-
-                boxShadow: "0 8px 24px rgba(30,64,175,0.25)",
-
-                transition: "all 0.3s ease",
-
-                "&:hover": {
-                  background: "linear-gradient(135deg, #1D4ED8, #0891B2)",
-
-                  transform: "translateY(-2px)",
-
-                  boxShadow: "0 12px 28px rgba(30,64,175,0.35)",
-                },
-
-                "&:active": {
-                  transform: "scale(0.98)",
-                },
-              }}
-            >
-              Generate PDF
-            </Button>
-
-            {/* HISTORY BUTTON */}
-            {/* <Button
+                {/* HISTORY BUTTON */}
+                {/* <Button
               variant="contained" // Changed to contained for solid background
               startIcon={<HistoryIcon />}
               onClick={() => navigate("/invoice-history")}
@@ -1819,32 +2041,13 @@ export default function PatientBilling() {
             >
               Invoice History
             </Button> */}
-          </Box>
-        </CardContent>
-      </Card>
-
-      <Snackbar
-        open={notification.open}
-        autoHideDuration={3000}
-        onClose={() =>
-          setNotification({
-            ...notification,
-            open: false,
-          })
-        }
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-      >
-        <Alert
-          severity={notification.severity}
-          variant="filled"
-          sx={{ width: "100%" }}
-        >
-          {notification.message}
-        </Alert>
-      </Snackbar>
+              </Box>
+            </CardContent>
+          </Card>
+        </>
+      ) : (
+        <InvoiceHistory />
+      )}
     </Box>
   );
 }

@@ -6,20 +6,27 @@ import {
   Toolbar,
   Typography,
   Avatar,
-  Button,
   IconButton,
   Tooltip,
   useMediaQuery,
+  FormControl,
+  Select,
+  MenuItem,
 } from "@mui/material";
+
+import DarkModeIcon from "@mui/icons-material/DarkMode";
+import LightModeIcon from "@mui/icons-material/LightMode";
 
 import { Outlet, useNavigate, useLocation, Navigate } from "react-router-dom";
 
-import LogoutIcon from "@mui/icons-material/Logout";
 import MenuIcon from "@mui/icons-material/Menu";
 import FullscreenIcon from "@mui/icons-material/Fullscreen";
 import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
 
 import Sidebar from "../components/Sidebar";
+import LanguageSwitcher from "../components/LanguageSwitcher";
+import { getThemeSettings, themePresets } from "../theme";
+import { useThemeMode } from "../context/ThemeModeContext";
 
 export default function MainLayout() {
   const navigate = useNavigate();
@@ -28,6 +35,9 @@ export default function MainLayout() {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const { themeMode, setThemeMode, themePreset, setThemePreset } = useThemeMode();
+
+  const themeSettings = getThemeSettings(themeMode, themePreset);
 
   useEffect(() => {
     setSidebarOpen(isDesktop);
@@ -213,7 +223,8 @@ export default function MainLayout() {
     },
     "/hr/shifts": {
       title: "Shift Management",
-      subtitle: "Create and assign morning, evening, night and emergency shifts",
+      subtitle:
+        "Create and assign morning, evening, night and emergency shifts",
     },
     "/hr/leave": {
       title: "Leave Management",
@@ -233,11 +244,52 @@ export default function MainLayout() {
     },
     "/hr/reports": {
       title: "HR Reports",
-      subtitle: "Employee, attendance, leave, payroll, shift and appraisal reports",
+      subtitle:
+        "Employee, attendance, leave, payroll, shift and appraisal reports",
     },
     "/discharge-summary": {
       title: "Discharge Summary",
       subtitle: "Manage patient clinical discharge summaries and documents",
+    },
+    "/reports": {
+      title: "Reports Dashboard",
+      subtitle: "Consultation, Lab, Revenue, Pharmacy, Inventory & HR analytics",
+    },
+    "/reports/revenue": {
+      title: "Revenue Report",
+      subtitle: "OPD, Billing, Pharmacy & Procedure collections",
+    },
+    "/reports/consultations": {
+      title: "Consultation / OPD Report",
+      subtitle: "Appointments, doctor collections and visit analytics",
+    },
+    "/reports/lab-tests": {
+      title: "Lab Tests Report",
+      subtitle: "Diagnostic orders, results, status and revenue",
+    },
+    "/reports/lab-scans": {
+      title: "Lab Scan Reports",
+      subtitle: "Radiology and scan uploads summary",
+    },
+    "/reports/billing": {
+      title: "Billing / Payments Report",
+      subtitle: "Invoice and payment transactions",
+    },
+    "/reports/pharmacy-sales": {
+      title: "Pharmacy Sales Report",
+      subtitle: "Medicine sales, batches, GST and collections",
+    },
+    "/reports/discharges": {
+      title: "Discharge Summary Report",
+      subtitle: "Inpatient admissions, stays and discharge billing",
+    },
+    "/reports/inventory": {
+      title: "Inventory / Stock Report",
+      subtitle: "Stock levels, expiry tracking and valuation",
+    },
+    "/reports/hr": {
+      title: "HR Report",
+      subtitle: "Attendance, leave and payroll analytics",
     },
   };
 
@@ -252,11 +304,19 @@ export default function MainLayout() {
         display: "flex",
         minHeight: "100vh",
         width: "100%",
-        backgroundColor: "#eef3f8",
+        backgroundColor: themeMode === "dark" ? "#0b1220" : "#eef3f8",
         overflow: "hidden",
       }}
     >
-      <Sidebar open={sidebarOpen} onItemClick={() => setSidebarOpen(false)} />
+      <Sidebar
+        open={sidebarOpen}
+        onItemClick={() => {
+          if (!isDesktop) setSidebarOpen(false);
+        }}
+        onClose={() => setSidebarOpen(false)}
+        onLogout={logout}
+        theme={themeSettings}
+      />
 
       {sidebarOpen && !isDesktop && (
         <Box
@@ -264,8 +324,9 @@ export default function MainLayout() {
           sx={{
             position: "fixed",
             inset: 0,
-            zIndex: 9,
-            backgroundColor: "rgba(15,23,42,0.38)",
+            zIndex: 1100,
+            backgroundColor: "rgba(15,23,42,0.45)",
+            backdropFilter: "blur(2px)",
           }}
         />
       )}
@@ -285,51 +346,68 @@ export default function MainLayout() {
           elevation={0}
           sx={{
             flexShrink: 0,
-            width: "100%",
-            background: "rgba(255,255,255,0.92)",
+            width: "auto",
+            mx: { xs: 1.5, sm: 2, lg: 2.5, xl: 3 },
+            mt: { xs: 1, md: 1.5 },
+            borderRadius: "16px",
+            background: themeSettings.appBar.background,
             backdropFilter: "blur(16px)",
-            color: "#0f172a",
-            borderBottom: "1px solid #dbe4ee",
-            boxShadow: "0 10px 30px rgba(15,23,42,0.05)",
+            color: themeSettings.appBar.text,
+            border: `1px solid ${themeSettings.appBar.border}`,
+            boxShadow: "0 4px 20px rgba(15,23,42,0.05)",
             zIndex: 8,
           }}
         >
           <Toolbar
             sx={{
-              minHeight: { xs: 66, sm: 74 },
-              px: { xs: 1.5, sm: 2.5, md: 3 },
+              minHeight: { xs: 60, sm: 66 },
+              px: { xs: 1.5, sm: 2 },
               gap: 1.5,
               justifyContent: "space-between",
             }}
           >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
-              <Tooltip title={sidebarOpen ? "Close sidebar" : "Open sidebar"}>
-                <IconButton
-                  onClick={() => setSidebarOpen((current) => !current)}
-                  sx={{
-                    width: 42,
-                    height: 42,
-                    color: "#0f3f68",
-                    backgroundColor: "#eef6fb",
-                    border: "1px solid #d8e6ef",
-                    "&:hover": { backgroundColor: "#e1eff7" },
-                  }}
-                >
-                  <MenuIcon />
-                </IconButton>
-              </Tooltip>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1.5,
+                minWidth: 0,
+              }}
+            >
+              {(!sidebarOpen || !isDesktop) && (
+                <Tooltip title="Open sidebar">
+                  <IconButton
+                    onClick={() => setSidebarOpen(true)}
+                    sx={{
+                      width: 40,
+                      height: 40,
+                      color: themeSettings.accentStrong,
+                      backgroundColor: themeSettings.accentSoft,
+                      border: `1px solid ${themeSettings.appBar.buttonBorder}`,
+                      "&:hover": {
+                        backgroundColor:
+                          themeMode === "dark"
+                            ? "rgba(148,163,184,0.14)"
+                            : "#e1eff7",
+                      },
+                    }}
+                  >
+                    <MenuIcon />
+                  </IconButton>
+                </Tooltip>
+              )}
 
               <Box sx={{ minWidth: 0 }}>
                 <Typography
                   variant="h5"
                   noWrap
                   sx={{
-                    maxWidth: { xs: "44vw", sm: "56vw", md: "none" },
-                    fontSize: { xs: 18, sm: 22 },
-                    fontWeight: 850,
-                    color: "#0f172a",
-                    lineHeight: 1.15,
-                    letterSpacing: 0,
+                    maxWidth: { xs: "40vw", sm: "44vw", md: "none" },
+                    fontSize: { xs: 17, sm: 19, md: 20 },
+                    fontWeight: 700,
+                    color: themeSettings.appBar.text,
+                    lineHeight: 1.2,
+                    letterSpacing: "-0.01em",
                   }}
                 >
                   {currentPage.title}
@@ -339,10 +417,11 @@ export default function MainLayout() {
                   variant="body2"
                   noWrap
                   sx={{
-                    maxWidth: { xs: "44vw", sm: "56vw", md: "none" },
-                    color: "#64748b",
-                    fontWeight: 600,
-                    mt: 0.35,
+                    maxWidth: { xs: "40vw", sm: "44vw", md: "none" },
+                    fontSize: { xs: 12, sm: 13 },
+                    color: themeSettings.appBar.muted,
+                    fontWeight: 500,
+                    mt: 0.25,
                   }}
                 >
                   {currentPage.subtitle}
@@ -350,61 +429,193 @@ export default function MainLayout() {
               </Box>
             </Box>
 
-            <Box sx={{ display: "flex", alignItems: "center", gap: { xs: 1, sm: 1.5 } }}>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: { xs: 1, sm: 1.5 },
+              }}
+            >
+              <LanguageSwitcher
+                mode={themeMode}
+                accent={themeSettings.accent}
+                accentSoft={themeSettings.accentSoft}
+                border={themeSettings.appBar.buttonBorder}
+              />
+
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  background:
+                    themeMode === "dark"
+                      ? "rgba(15,23,42,0.45)"
+                      : "rgba(255,255,255,0.5)",
+                  borderRadius: 2,
+                  border: `1px solid ${themeSettings.appBar.buttonBorder}`,
+                  px: 1,
+                  py: 0.5,
+                }}
+              >
+                <Tooltip
+                  title={
+                    themeMode === "dark"
+                      ? "Switch to light mode"
+                      : "Switch to dark mode"
+                  }
+                >
+                  <IconButton
+                    size="small"
+                    onClick={() =>
+                      setThemeMode((current) =>
+                        current === "dark" ? "light" : "dark",
+                      )
+                    }
+                    sx={{
+                      color: themeSettings.accentStrong,
+                      backgroundColor: themeSettings.accentSoft,
+                      border: `1px solid ${themeSettings.appBar.buttonBorder}`,
+                    }}
+                  >
+                    {themeMode === "dark" ? (
+                      <LightModeIcon fontSize="small" />
+                    ) : (
+                      <DarkModeIcon fontSize="small" />
+                    )}
+                  </IconButton>
+                </Tooltip>
+
+                <FormControl
+                  size="small"
+                  sx={{ minWidth: 145, display: { xs: "none", lg: "inline-flex" } }}
+                >
+                  <Select
+                    value={themePreset}
+                    onChange={(event) => setThemePreset(event.target.value)}
+                    displayEmpty
+                    sx={{
+                      color: themeSettings.appBar.text,
+                      background:
+                        themeMode === "dark"
+                          ? "rgba(15,23,42,0.7)"
+                          : "rgba(255,255,255,0.8)",
+                      borderRadius: 1.5,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      "& .MuiOutlinedInput-notchedOutline": { border: "none" },
+                      "& .MuiSelect-icon": { color: themeSettings.appBar.text },
+                    }}
+                  >
+                    {themePresets.map((preset) => (
+                      <MenuItem key={preset.key} value={preset.key}>
+                        <Box
+                          sx={{ display: "flex", alignItems: "center", gap: 1 }}
+                        >
+                          <Box
+                            sx={{
+                              width: 12,
+                              height: 12,
+                              borderRadius: "50%",
+                              background: preset.accent,
+                              border: "1px solid rgba(255,255,255,0.6)",
+                            }}
+                          />
+                          {preset.label}
+                        </Box>
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Box>
+
               <Tooltip title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>
                 <IconButton
                   onClick={toggleFullscreen}
                   sx={{
-                    width: 42,
-                    height: 42,
-                    color: "#0f3f68",
-                    backgroundColor: "#f8fafc",
-                    border: "1px solid #dbe4ee",
-                    "&:hover": { backgroundColor: "#eef6fb" },
+                    width: 38,
+                    height: 38,
+                    color:
+                      themeMode === "dark"
+                        ? "#93c5fd"
+                        : themeSettings.accentStrong,
+                    backgroundColor:
+                      themeMode === "dark" ? "rgba(15,23,42,0.7)" : "#f8fafc",
+                    border: `1px solid ${themeSettings.appBar.buttonBorder}`,
+                    "&:hover": {
+                      backgroundColor:
+                        themeMode === "dark"
+                          ? "rgba(148,163,184,0.14)"
+                          : "#eef6fb",
+                    },
                   }}
                 >
-                  {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
+                  {isFullscreen ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
                 </IconButton>
               </Tooltip>
 
-              <Box sx={{ textAlign: "right", display: { xs: "none", md: "block" } }}>
-                <Typography variant="body2" sx={{ fontWeight: 800, color: "#1e293b" }}>
-                  {username}
-                </Typography>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  pl: 0.5,
+                  pr: { xs: 0.5, md: 1.5 },
+                  py: 0.4,
+                  borderRadius: "999px",
+                  border: `1px solid ${themeSettings.appBar.buttonBorder}`,
+                  backgroundColor:
+                    themeMode === "dark"
+                      ? "rgba(15,23,42,0.55)"
+                      : "rgba(248,250,252,0.9)",
+                }}
+              >
+                <Avatar
+                  sx={{
+                    width: 34,
+                    height: 34,
+                    fontSize: 14,
+                    color: "#ffffff",
+                    backgroundColor: themeSettings.accentStrong,
+                    fontWeight: 700,
+                  }}
+                >
+                  {username?.charAt(0)?.toUpperCase()}
+                </Avatar>
 
-                <Typography variant="caption" sx={{ color: "#64748b", fontWeight: 700 }}>
-                  {role}
-                </Typography>
+                <Box
+                  sx={{
+                    textAlign: "left",
+                    display: { xs: "none", md: "block" },
+                    lineHeight: 1.15,
+                  }}
+                >
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: themeSettings.appBar.text,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {username}
+                  </Typography>
+
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      fontSize: 11,
+                      color: themeSettings.appBar.muted,
+                      fontWeight: 500,
+                      display: "block",
+                      lineHeight: 1.15,
+                    }}
+                  >
+                    {role}
+                  </Typography>
+                </Box>
               </Box>
-
-              <Avatar
-                sx={{
-                  width: 42,
-                  height: 42,
-                  backgroundColor: "#0f3f68",
-                  fontWeight: 800,
-                  border: "2px solid #e2edf5",
-                }}
-              >
-                {username?.charAt(0)?.toUpperCase()}
-              </Avatar>
-
-              <Button
-                color="error"
-                variant="outlined"
-                size="small"
-                startIcon={<LogoutIcon />}
-                onClick={logout}
-                sx={{
-                  minHeight: 40,
-                  borderRadius: "10px",
-                  textTransform: "none",
-                  fontWeight: 800,
-                  display: { xs: "none", sm: "inline-flex" },
-                }}
-              >
-                Logout
-              </Button>
             </Box>
           </Toolbar>
         </AppBar>
@@ -418,7 +629,7 @@ export default function MainLayout() {
             p: { xs: 1.5, sm: 2, lg: 2.5, xl: 3 },
             overflow: "auto",
             boxSizing: "border-box",
-            backgroundColor: "#eef3f8",
+            backgroundColor: themeMode === "dark" ? "#0b1220" : "#eef3f8",
             scrollbarWidth: "none",
             msOverflowStyle: "none",
             "&::-webkit-scrollbar": {
@@ -434,7 +645,3 @@ export default function MainLayout() {
     </Box>
   );
 }
-
-
-
-

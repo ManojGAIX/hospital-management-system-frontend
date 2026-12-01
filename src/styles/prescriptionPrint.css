@@ -1,0 +1,286 @@
+/* ============================================================
+   prescriptionPrint.css — A4 prescription printing module.
+   The supplied Prescription.jpeg is the MASTER TEMPLATE and is
+   used unchanged as a full-bleed A4 background.
+
+   Overlay zones are configurable via CSS variables so the layout
+   can be tuned against the template without touching the JS.
+
+   Zone defaults keep content inside the central blank band:
+   - below the doctor/hospital header (top)
+   - clear of the X-ray images on the left edge (left)
+   - clear of the decorative/footer block (bottom/right)
+   ============================================================ */
+
+.rx-print-root {
+  /* Off-screen + visibility hidden on the screen so layout (and therefore the
+     auto-fit measurement) is still computed; it is switched to a true visible
+     A4 block only inside @media print. */
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.rx-print-page {
+  /* Safe prescription zone — keeps the overlay clear of the left X-ray image
+     column, the doctor/hospital header, and the footer/decorative block.
+     These are intentionally generous so the dynamic table never touches the
+     template graphics; tune per sheet if needed. */
+  --rx-zone-top: 18%;
+  --rx-zone-left: 16%;
+  --rx-zone-right: 4%;
+  --rx-zone-bottom: 11.5%;
+
+  --rx-ink: #101418;
+  --rx-font: "Noto Sans Kannada", "Nirmala UI", "Segoe UI", Arial, sans-serif;
+
+  position: relative;
+  width: 210mm;
+  height: 297mm;
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  overflow: hidden;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  color: var(--rx-ink);
+  font-family: var(--rx-font);
+}
+
+/* The template must fill the A4 page without distortion (image is 1120x1600 ≈ 210:297). */
+.rx-background {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.rx-overlay {
+  position: absolute;
+  top: var(--rx-zone-top);
+  left: var(--rx-zone-left);
+  right: var(--rx-zone-right);
+  bottom: var(--rx-zone-bottom);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* Breathing room so text stays off the template graphics. */
+  padding-left: 2mm;
+  padding-right: 1mm;
+}
+
+/* ---------------- Patient info ---------------- */
+.rx-patient {
+  margin-bottom: 3.5mm;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.rx-patient-main {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+.rx-patient-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.92;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8mm;
+  row-gap: 1mm;
+  margin-top: 1.5mm;
+}
+.rx-patient-sub span {
+  font-weight: 800;
+}
+
+/* ---------------- Rx heading ---------------- */
+.rx-heading {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  margin-bottom: 2.5mm;
+}
+
+/* ---------------- Medicine table ---------------- */
+
+/* Wrapper grows/shrinks in the flex overlay; the table is clipped only when
+   the auto-fit gives up (shown by the overflow warning, never silently). */
+.rx-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0 0 2mm 0;
+}
+
+.rx-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: inherit;
+  line-height: 1.42;
+  padding: 0;
+}
+
+.rx-table th,
+.rx-table td {
+  border: 0.6px solid #b7c1cc;
+  padding: 4px 5px;
+  vertical-align: top;
+  text-align: left;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.rx-table thead th {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.96em;
+  letter-spacing: 0.2px;
+  text-align: center;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.rx-table tbody tr:nth-child(even) {
+  background: rgba(30, 58, 138, 0.04);
+}
+
+/* Column widths: #=5% Medicine=34% Dosage=20% Qty=11% Duration=12% Instr=18% */
+.rx-col-no { width: 5%; text-align: center; }
+.rx-col-medicine { width: 34%; }
+.rx-col-dosage { width: 20%; }
+.rx-col-qty { width: 11%; }
+.rx-col-duration { width: 12%; }
+.rx-col-instruction { width: 18%; }
+
+.rx-medicine-name {
+  font-weight: 800;
+}
+
+.rx-col-empty {
+  text-align: center;
+  font-weight: 600;
+}
+
+/* Auto-fit row padding stages (reduced before font size) */
+.rx-pad-normal th,
+.rx-pad-normal td { padding: 6px 7px; }
+.rx-pad-tight th,
+.rx-pad-tight td { padding: 3px 4px; }
+.rx-pad-min th,
+.rx-pad-min td { padding: 1.5px 2.5px; }
+
+/* ---------------- Notes ---------------- */
+.rx-notes {
+  margin-top: 2mm;
+  font-size: 0.95em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.rx-notes .rx-label {
+  font-weight: 800;
+}
+
+/* ---------------- Overflow warning ---------------- */
+.rx-overflow-warning {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 3%;
+  text-align: center;
+  font-weight: 800;
+  font-size: 11px;
+  color: #b91c1c;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #fecaca;
+  border-radius: 4px;
+  padding: 2px 6px;
+  z-index: 5;
+}
+
+/* ---------- Auto-fit font sizes (Applied by the component; scaled per table) ---------- */
+.rx-size-xl .rx-table { font-size: 14px; }
+.rx-size-lg .rx-table { font-size: 13px; }
+.rx-size-md .rx-table { font-size: 12px; }
+.rx-size-sm .rx-table { font-size: 11px; }
+.rx-size-xs .rx-table { font-size: 10px; }
+.rx-size-min .rx-table { font-size: 9px; }
+
+/* ============================================================
+   Screen preview
+   ============================================================ */
+.rx-preview-scroll {
+  overflow: auto;
+  background: #374151;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 16px;
+}
+.rx-preview-page {
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+}
+.rx-preview-modal .MuiDialog-paper {
+  background: #eef3f8;
+}
+
+/* ============================================================
+   PRINT — dedicated A4 layout.
+   Hides the entire application UI and the modal controls; only
+   the master template prescription is printed.
+   ============================================================ */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    background: #ffffff !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+  #rx-print-root,
+  #rx-print-root * {
+    visibility: visible !important;
+  }
+  #rx-print-root {
+    display: block !important;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 210mm;
+    height: 297mm;
+    z-index: 9999 !important;
+    visibility: visible !important;
+  }
+  .rx-print-page {
+    margin: 0;
+    padding: 0;
+    box-shadow: none !important;
+  }
+
+  /* hide every app / dialog surface while printing */
+  .no-print,
+  .MuiToolbar-root,
+  .MuiAppBar-root,
+  .MuiDrawer-root,
+  .MuiDialog-root .MuiDialog-paper .no-print {
+    visibility: hidden !important;
+  }
+}
