@@ -163,6 +163,11 @@ export default function PharmacyBilling() {
 
   const [paymentMode, setPaymentMode] = useState("CASH");
 
+  // Credit issue details
+  const [issueCategory, setIssueCategory] = useState("Patient / IPD Credit");
+  const [creditPersonName, setCreditPersonName] = useState("");
+  const [creditRemarks, setCreditRemarks] = useState("");
+
   // Advanced search options
   const [searchBy, setSearchBy] = useState("name"); // name, barcode, batch, genericName
 
@@ -253,14 +258,17 @@ export default function PharmacyBilling() {
       });
 
       const todayBills = todaySales.length;
-      const todayRevenue = todaySales.reduce(
+      const paidSales = todaySales.filter(
+        (s) => (s.paymentMode || "").toUpperCase() !== "CREDIT",
+      );
+      const todayRevenue = paidSales.reduce(
         (sum, s) => sum + (s.finalAmount || 0),
         0,
       );
-      const todayOTC = todaySales
+      const todayOTC = paidSales
         .filter((s) => !s.patientId)
         .reduce((sum, s) => sum + (s.finalAmount || 0), 0);
-      const todayPatient = todaySales
+      const todayPatient = paidSales
         .filter((s) => s.patientId)
         .reduce((sum, s) => sum + (s.finalAmount || 0), 0);
 
@@ -766,6 +774,17 @@ export default function PharmacyBilling() {
 
   const finalAmount = subtotal - Number(discount || 0);
 
+  const isCredit = paymentMode === "CREDIT";
+  const payableSubtotal = isCredit ? 0 : subtotal;
+  const payableGstAmount = isCredit ? 0 : gstAmount;
+  const payableFinalAmount = isCredit ? 0 : finalAmount;
+  const amountCollected = isCredit ? 0 : payableFinalAmount;
+  const resolvedCreditPerson =
+    creditPersonName.trim() ||
+    (tabIndex === 0
+      ? selectedPatient?.name || "-"
+      : customerName.trim() || "Walk-in Customer");
+
   // ============================================
   // FORMAT EXPIRY
   // ============================================
@@ -950,6 +969,10 @@ export default function PharmacyBilling() {
     setUpiPaid("");
 
     setCardPaid("");
+
+    setIssueCategory("Patient / IPD Credit");
+    setCreditPersonName("");
+    setCreditRemarks("");
   };
 
   const handleTabChange = (event, newValue) => {
@@ -1095,23 +1118,41 @@ export default function PharmacyBilling() {
             ? selectedPatient.phone
             : customerMobile.trim() || "N/A",
 
-        subtotal,
+        subtotal: payableSubtotal,
 
-        discount,
+        discount: isCredit ? 0 : discount,
 
-        gstAmount,
+        gstAmount: payableGstAmount,
 
-        finalAmount,
+        finalAmount: payableFinalAmount,
 
         paymentMode,
 
         idempotencyKey,
 
-        cashAmount: paymentMode === "SPLIT" ? Number(cashPaid || 0) : null,
+        cashAmount: isCredit
+          ? 0
+          : paymentMode === "SPLIT"
+            ? Number(cashPaid || 0)
+            : null,
 
-        upiAmount: paymentMode === "SPLIT" ? Number(upiPaid || 0) : null,
+        upiAmount: isCredit
+          ? 0
+          : paymentMode === "SPLIT"
+            ? Number(upiPaid || 0)
+            : null,
 
-        cardAmount: paymentMode === "SPLIT" ? Number(cardPaid || 0) : null,
+        cardAmount: isCredit
+          ? 0
+          : paymentMode === "SPLIT"
+            ? Number(cardPaid || 0)
+            : null,
+
+        issueCategory: isCredit ? issueCategory : null,
+
+        creditPersonName: isCredit ? resolvedCreditPerson : null,
+
+        creditRemarks: isCredit ? creditRemarks.trim() || null : null,
 
         items: cart.map((item) => ({
           medicineId: item.medicineId,
@@ -1146,6 +1187,7 @@ export default function PharmacyBilling() {
 
       clearBill();
       setIdempotencyKey(crypto.randomUUID());
+      loadMedicines();
       loadStats();
     } catch (err) {
       console.error(err);
@@ -1384,8 +1426,14 @@ export default function PharmacyBilling() {
     const rightX = 195;
 
     let offset = 24;
-    const isSplit = (bill?.paymentMode || paymentMode) === "SPLIT";
-    const neededSpace = isSplit ? 44 + 30 : 34 + 30; // 74 or 64 mm
+    const effectiveMode = bill?.paymentMode || paymentMode;
+    const isSplit = effectiveMode === "SPLIT";
+    const pdfIsCredit = effectiveMode === "CREDIT";
+    const pdfSubtotal = pdfIsCredit ? 0 : subtotal;
+    const pdfGst = pdfIsCredit ? 0 : gstAmount;
+    const pdfDiscount = pdfIsCredit ? 0 : Number(discount || 0);
+    const pdfFinal = pdfIsCredit ? 0 : finalAmount;
+    const neededSpace = isSplit ? 44 + 30 : pdfIsCredit ? 64 + 30 : 34 + 30; // mm
 
     if (finalY + neededSpace > 280) {
       doc.addPage();
@@ -1396,16 +1444,16 @@ export default function PharmacyBilling() {
 
     doc.setFont(undefined, "bold");
 
-    doc.text(`Subtotal : Rs. ${subtotal.toFixed(2)}`, rightX, finalY, {
+    doc.text(`Subtotal : Rs. ${pdfSubtotal.toFixed(2)}`, rightX, finalY, {
       align: "right",
     });
 
-    doc.text(`GST : Rs. ${gstAmount.toFixed(2)}`, rightX, finalY + 8, {
+    doc.text(`GST : Rs. ${pdfGst.toFixed(2)}`, rightX, finalY + 8, {
       align: "right",
     });
 
     doc.text(
-      `Discount : Rs. ${Number(discount).toFixed(2)}`,
+      `Discount : Rs. ${pdfDiscount.toFixed(2)}`,
       rightX,
       finalY + 16,
       {
@@ -1443,12 +1491,34 @@ export default function PharmacyBilling() {
       doc.setFontSize(10);
       doc.setFont(undefined, "normal");
       doc.text(
-        `Pay Mode: ${bill?.paymentMode || paymentMode}`,
+        `Pay Mode: ${effectiveMode}`,
         rightX,
         finalY + offset,
         { align: "right" },
       );
-      offset += 10;
+      offset += 7;
+      if (pdfIsCredit) {
+        doc.text(
+          `Issue Category: ${bill?.issueCategory || issueCategory}`,
+          rightX,
+          finalY + offset,
+          { align: "right" },
+        );
+        offset += 6;
+        doc.text(
+          `Issued To: ${bill?.creditPersonName || resolvedCreditPerson}`,
+          rightX,
+          finalY + offset,
+          { align: "right" },
+        );
+        offset += 6;
+        doc.text(`Amount Collected: Rs. 0.00`, rightX, finalY + offset, {
+          align: "right",
+        });
+        offset += 8;
+      } else {
+        offset += 3;
+      }
     }
 
     doc.setFontSize(15);
@@ -1458,7 +1528,7 @@ export default function PharmacyBilling() {
     doc.setTextColor(30, 58, 138);
 
     doc.text(
-      `Grand Total : Rs. ${finalAmount.toFixed(2)}`,
+      `Grand Total : Rs. ${pdfFinal.toFixed(2)}`,
       rightX,
       finalY + offset,
       {
@@ -2343,11 +2413,16 @@ export default function PharmacyBilling() {
                       {tabIndex === 0 && (
                         <MenuItem value="INSURANCE">Insurance</MenuItem>
                       )}
+                      <MenuItem value="CREDIT">Credit</MenuItem>
                     </TextField>
 
                     <Box>
-                      <Typography>Subtotal : ₹{subtotal.toFixed(2)}</Typography>
-                      <Typography>GST : ₹{gstAmount.toFixed(2)}</Typography>
+                      <Typography>
+                        Subtotal : ₹{payableSubtotal.toFixed(2)}
+                      </Typography>
+                      <Typography>
+                        GST : ₹{payableGstAmount.toFixed(2)}
+                      </Typography>
                       <Typography
                         variant="h6"
                         sx={{
@@ -2355,10 +2430,103 @@ export default function PharmacyBilling() {
                           fontWeight: 700,
                         }}
                       >
-                        Grand Total : ₹{finalAmount.toFixed(2)}
+                        Grand Total : ₹{payableFinalAmount.toFixed(2)}
                       </Typography>
+                      {isCredit && (
+                        <Typography
+                          variant="body2"
+                          sx={{ color: "success.main", fontWeight: 700 }}
+                        >
+                          Amount Collected : ₹{amountCollected.toFixed(2)}
+                        </Typography>
+                      )}
                     </Box>
                   </Box>
+
+                  {/* CREDIT ISSUE DETAILS */}
+                  {isCredit && (
+                    <Box
+                      sx={{
+                        mt: 2.5,
+                        p: 2.5,
+                        borderRadius: "14px",
+                        bgcolor: "action.hover",
+                        border: "1px solid",
+                        borderColor: "divider",
+                      }}
+                    >
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="center"
+                        flexWrap="wrap"
+                        gap={1}
+                        mb={2}
+                      >
+                        <Typography
+                          variant="subtitle2"
+                          fontWeight={700}
+                          color="text.primary"
+                        >
+                          Credit Issue Details
+                        </Typography>
+                        <Chip
+                          size="small"
+                          color="primary"
+                          variant="outlined"
+                          label={`${issueCategory} · ${resolvedCreditPerson}`}
+                          sx={{ fontWeight: 700 }}
+                        />
+                      </Stack>
+                      <Grid container spacing={2}>
+                        <Grid size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            select
+                            fullWidth
+                            size="small"
+                            label="Issue Category"
+                            value={issueCategory}
+                            onChange={(e) => setIssueCategory(e.target.value)}
+                          >
+                            <MenuItem value="Patient / IPD Credit">
+                              Patient / IPD Credit
+                            </MenuItem>
+                            <MenuItem value="Staff / Doctor">
+                              Staff / Doctor
+                            </MenuItem>
+                            <MenuItem value="Department / Ward">
+                              Department / Ward
+                            </MenuItem>
+                            <MenuItem value="Management / Other">
+                              Management / Other
+                            </MenuItem>
+                          </TextField>
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="Person / Recipient Details"
+                            placeholder={resolvedCreditPerson}
+                            value={creditPersonName}
+                            onChange={(e) =>
+                              setCreditPersonName(e.target.value)
+                            }
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="Credit Remarks"
+                            placeholder="Optional reference / note"
+                            value={creditRemarks}
+                            onChange={(e) => setCreditRemarks(e.target.value)}
+                          />
+                        </Grid>
+                      </Grid>
+                    </Box>
+                  )}
 
                   {/* SPLIT BREAKDOWN INPUTS */}
                   {paymentMode === "SPLIT" && (
@@ -3199,12 +3367,12 @@ export default function PharmacyBilling() {
               }}
             >
               <Typography variant="body2">
-                Subtotal : ₹{subtotal.toFixed(2)}
+                Subtotal : ₹{payableSubtotal.toFixed(2)}
               </Typography>
               <Typography variant="body2">
-                GST Amount : ₹{gstAmount.toFixed(2)}
+                GST Amount : ₹{payableGstAmount.toFixed(2)}
               </Typography>
-              {discount > 0 && (
+              {!isCredit && discount > 0 && (
                 <Typography variant="body2">
                   Discount : -₹{discount.toFixed(2)}
                 </Typography>
@@ -3222,12 +3390,27 @@ export default function PharmacyBilling() {
                   </Typography>
                 </Box>
               ) : (
-                <Typography variant="body2">
-                  Payment Mode: {paymentMode}
-                </Typography>
+                <Box textAlign="right">
+                  <Typography variant="body2">
+                    Payment Mode: {paymentMode}
+                  </Typography>
+                  {isCredit && (
+                    <>
+                      <Typography variant="body2">
+                        Issue Category: {issueCategory}
+                      </Typography>
+                      <Typography variant="body2">
+                        Issued To: {resolvedCreditPerson}
+                      </Typography>
+                      <Typography variant="body2" fontWeight={700}>
+                        Amount Collected : ₹{amountCollected.toFixed(2)}
+                      </Typography>
+                    </>
+                  )}
+                </Box>
               )}
               <Typography variant="subtitle1" fontWeight={800}>
-                Grand Total : ₹{finalAmount.toFixed(2)}
+                Grand Total : ₹{payableFinalAmount.toFixed(2)}
               </Typography>
             </Box>
           </Box>

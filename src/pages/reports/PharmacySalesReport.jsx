@@ -20,6 +20,8 @@ const COLUMNS = [
   { key: "totalAmount", label: "Total Amount", money: true, totalKey: "netSales" },
   { key: "paymentMode", label: "Payment Mode" },
   { key: "paymentStatus", label: "Payment Status" },
+  { key: "issueCategory", label: "Issue Category" },
+  { key: "creditPersonName", label: "Credit Recipient" },
   { key: "soldBy", label: "Sold By" },
   { key: "createdDate", label: "Created Date", render: (r) => formatIST(r.createdDate) },
 ];
@@ -33,6 +35,8 @@ const SUMMARY = [
   { key: "netSales", label: "Net Sales", format: "money" },
   { key: "paid", label: "Paid", format: "money" },
   { key: "pending", label: "Pending", format: "money" },
+  { key: "creditBills", label: "Credit Bills", format: "count" },
+  { key: "creditValue", label: "Credit Ref. Value", format: "money" },
   { key: "cash", label: "Cash", format: "money" },
   { key: "upi", label: "UPI", format: "money" },
   { key: "card", label: "Card", format: "money" },
